@@ -1473,7 +1473,8 @@
       "copyLink": "Copy link",
       "copied": "Copied",
       "linkOn": "Put this link on your website or send it to a business.",
-      "linkOff": "Off: the page says to contact you instead."
+      "linkOff": "Off: the page says to contact you instead.",
+      "accountNameNote": "The account takes the business's name. You can rename it later; the name changes at every taxi company the business rides with."
     },
     "managersNote": "They get an email from you when added, and sign in at corporate.vellon.ca with a code sent to that email.",
     "inviteSent": "invite sent {{date}}",
@@ -1488,7 +1489,7 @@
     "confirmRemoveManager": "Remove {{email}} as a manager? They will no longer be able to sign in to this account.",
     "errLoad": "Couldn't load business accounts. Refresh to try again.",
     "errGeneric": "Something went wrong. Try again.",
-    "errNameTaken": "There's already a business account with that name.",
+    "errNameTaken": "There's already a business account with that name, here or at another taxi company this business rides with.",
     "errBadEmail": "That isn't an email address.",
     "errBadPhone": "That isn't a phone number we can use.",
     "errStaffEmail": "That email signs in to this dashboard, so it can't also be a manager. Use another address.",
@@ -1543,15 +1544,14 @@
     "ceilingTitle": "Your ceiling",
     "ceilingNote": "The most this account can spend. Its managers can set lower limits, never higher. Leave blank for no limit. Booking fee included.",
     "perMonth": "Per month",
-    "perRide": "Per ride",
     "noLimit": "No limit",
     "saveBilling": "Save billing",
     "thisMonth": "This month · {{month}}",
     "bookedSoFar": "Booked so far",
     "limitMonthly": "Limit {{amount}} per month.",
     "noMonthlyLimit": "No monthly limit.",
-    "limitRide": "Per ride: {{amount}}.",
-    "managerLower": "The business's manager has set a lower limit than yours, so theirs applies.",
+    "limitRide": "The business allows up to {{amount}} a ride.",
+    "managerLower": "The business's manager has set a lower monthly limit than yours, so theirs applies.",
     "termsLabel": "Payment terms",
     "termsPlaceholder": "e.g. Net 30",
     "termsNote": "Printed on each statement as you write it. Needed on a statement over $500 for the business to claim back the tax.",
@@ -1613,6 +1613,8 @@
     "colPickup": "Pickup",
     "colRider": "Rider",
     "colFromTo": "From → To",
-    "colTotal": "Total"
+    "colTotal": "Total",
+    "perRideBusiness": "The business sets the most one ride can cost, in its portal.",
+    "renameEverywhere": "This is the business's name: it changes at every taxi company the business rides with, on new rides and statements."
   }
 }

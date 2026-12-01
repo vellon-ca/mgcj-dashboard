@@ -22,11 +22,13 @@ interface Account {
   name: string;
   status: "active" | "suspended";
   created_at: string;
+  // Under a business (mgcj-app 20261118010000): its name is the business's one
+  // name (20261201020000), so a rename here renames it at every taxi company.
+  business_id: string | null;
   // Phase 2a (mgcj-app 20261114030000). NULL billing_mode: no ride can be
   // billed to the account yet (validate_account_ride refuses it).
   billing_mode: "invoice" | "card" | "card_monthly" | null;
   company_monthly_limit_cents: number | null;
-  company_ride_limit_cents: number | null;
   manager_monthly_limit_cents: number | null;
   manager_ride_limit_cents: number | null;
   // Stage 6 (mgcj-app 20261117000000): free text printed on statements.
@@ -152,7 +154,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
       supabase
         .from("business_accounts")
         .select(
-          "id, name, status, created_at, billing_mode, company_monthly_limit_cents, company_ride_limit_cents, manager_monthly_limit_cents, manager_ride_limit_cents, payment_terms, card_payment_method_id, card_state, card_exp_month, card_exp_year",
+          "id, name, status, created_at, business_id, billing_mode, company_monthly_limit_cents, manager_monthly_limit_cents, manager_ride_limit_cents, payment_terms, card_payment_method_id, card_state, card_exp_month, card_exp_year",
         )
         .order("name"),
       supabase.from("account_members").select("account_id").eq("status", "active"),
@@ -560,6 +562,9 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                 ) : (
                   <div className="ac-title">{account.name}</div>
                 )}
+                {renaming !== null && account.business_id && (
+                  <div className="ac-small" style={{ marginTop: 6 }}>{t("accounts.renameEverywhere")}</div>
+                )}
                 <div className="ac-sub">{t("accounts.created", { date: fmtDate(account.created_at) })}</div>
               </div>
               {isAdmin && renaming === null && (
@@ -885,9 +890,10 @@ function AddOnBehalf({
 }
 
 // ── Billing: the mode and the taxi company's ceiling (phase 2a) ──────────────
-// Admins set it (ba_set_billing); dispatchers see it. The business's managers
-// can set their own limits in the portal, only ever lower: the strictest wins
-// (ba_check_limits). Amounts are entered in dollars and stored in cents, the
+// Admins set it (ba_set_billing); dispatchers see it. The company sets only the
+// monthly ceiling; the most one ride can cost is the business's, set by its
+// managers in the portal (20261201020000), who may also set a lower monthly
+// limit of their own: the strictest wins (ba_check_limits). Amounts are entered in dollars and stored in cents, the
 // booking fee included. The business's card (2b) needs the company's own
 // Stripe account to take cards; the card itself is only ever added by a
 // manager in the portal, so here it is read-only.
@@ -924,13 +930,11 @@ function BillingCard({
   const { t, i18n } = useTranslation();
   const radioName = useId();
   const monthlyId = useId();
-  const perRideId = useId();
   const termsId = useId();
   const [terms, setTerms] = useState(account.payment_terms ?? "");
   const [mode, setMode] = useState<"invoice" | "card" | "card_monthly">(account.billing_mode ?? "invoice");
   const cardOffered = cardsActive || usesCard(account.billing_mode);
   const [monthly, setMonthly] = useState(centsToField(account.company_monthly_limit_cents));
-  const [perRide, setPerRide] = useState(centsToField(account.company_ride_limit_cents));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [usage, setUsage] = useState<{
@@ -961,8 +965,7 @@ function BillingCard({
 
   async function save() {
     const m = fieldToCents(monthly);
-    const r = fieldToCents(perRide);
-    if (m === undefined || r === undefined) {
+    if (m === undefined) {
       setMsg({ ok: false, text: t("accounts.errBadAmount") });
       return;
     }
@@ -984,7 +987,7 @@ function BillingCard({
       p_account: account.id,
       p_mode: mode,
       p_monthly_cents: m,
-      p_ride_cents: r,
+      p_ride_cents: null,
     });
     setBusy(false);
     if (error || !data?.ok) {
@@ -1002,12 +1005,9 @@ function BillingCard({
   }
 
   const managerLower =
-    (account.manager_monthly_limit_cents != null &&
-      (account.company_monthly_limit_cents == null ||
-        account.manager_monthly_limit_cents < account.company_monthly_limit_cents)) ||
-    (account.manager_ride_limit_cents != null &&
-      (account.company_ride_limit_cents == null ||
-        account.manager_ride_limit_cents < account.company_ride_limit_cents));
+    account.manager_monthly_limit_cents != null &&
+    (account.company_monthly_limit_cents == null ||
+      account.manager_monthly_limit_cents < account.company_monthly_limit_cents);
   const usedPct =
     usage?.monthly_limit_cents ? Math.min(100, (usage.used_cents / usage.monthly_limit_cents) * 100) : 0;
 
@@ -1068,20 +1068,7 @@ function BillingCard({
             />
           </div>
         </div>
-        <div className="ac-limit-row">
-          <label htmlFor={perRideId}>{t("accounts.perRide")}</label>
-          <div className="ac-money">
-            <span>$</span>
-            <input
-              id={perRideId}
-              inputMode="decimal"
-              value={perRide}
-              placeholder={t("accounts.noLimit")}
-              disabled={!isAdmin}
-              onChange={(e) => setPerRide(e.target.value)}
-            />
-          </div>
-        </div>
+        <div className="ac-small" style={{ marginTop: 8 }}>{t("accounts.perRideBusiness")}</div>
         {mode === "invoice" && <div className="ac-field" style={{ marginTop: 16, marginBottom: 0 }}>
           <label className="ac-card-label" htmlFor={termsId} style={{ marginBottom: 2 }}>
             <span>{t("accounts.termsLabel")}</span>

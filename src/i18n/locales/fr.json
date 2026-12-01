@@ -1473,7 +1473,8 @@
       "copyLink": "Copier le lien",
       "copied": "Copié",
       "linkOn": "Mettez ce lien sur votre site Web ou envoyez-le à une entreprise.",
-      "linkOff": "Désactivé : la page invite à vous contacter directement."
+      "linkOff": "Désactivé : la page invite à vous contacter directement.",
+      "accountNameNote": "Le compte prend le nom de l'entreprise. Vous pourrez le renommer plus tard; le nom change auprès de chaque compagnie de taxi de l'entreprise."
     },
     "managersNote": "Ils reçoivent un courriel de votre part lorsqu'ils sont ajoutés, et se connectent sur corporate.vellon.ca avec un code envoyé à ce courriel.",
     "inviteSent": "invitation envoyée le {{date}}",
@@ -1488,7 +1489,7 @@
     "confirmRemoveManager": "Retirer {{email}} comme gestionnaire? Cette personne ne pourra plus se connecter à ce compte.",
     "errLoad": "Impossible de charger les comptes d'entreprise. Actualisez pour réessayer.",
     "errGeneric": "Une erreur s'est produite. Réessayez.",
-    "errNameTaken": "Un compte d'entreprise porte déjà ce nom.",
+    "errNameTaken": "Un compte d'entreprise porte déjà ce nom, ici ou auprès d'une autre compagnie de taxi de cette entreprise.",
     "errBadEmail": "Ce n'est pas une adresse courriel.",
     "errBadPhone": "Ce n'est pas un numéro de téléphone utilisable.",
     "errStaffEmail": "Ce courriel sert à se connecter à ce tableau de bord; il ne peut pas aussi être gestionnaire. Utilisez une autre adresse.",
@@ -1543,15 +1544,14 @@
     "ceilingTitle": "Votre plafond",
     "ceilingNote": "Le maximum que ce compte peut dépenser. Ses gestionnaires peuvent fixer des limites plus basses, jamais plus hautes. Laissez vide pour aucune limite. Frais de réservation inclus.",
     "perMonth": "Par mois",
-    "perRide": "Par course",
     "noLimit": "Aucune limite",
     "saveBilling": "Enregistrer la facturation",
     "thisMonth": "Ce mois-ci · {{month}}",
     "bookedSoFar": "Réservé jusqu'ici",
     "limitMonthly": "Limite de {{amount}} par mois.",
     "noMonthlyLimit": "Aucune limite mensuelle.",
-    "limitRide": "Par course : {{amount}}.",
-    "managerLower": "Le gestionnaire de l'entreprise a fixé une limite plus basse que la vôtre; c'est la sienne qui s'applique.",
+    "limitRide": "L'entreprise permet jusqu'à {{amount}} par course.",
+    "managerLower": "Le gestionnaire de l'entreprise a fixé une limite mensuelle plus basse que la vôtre; c'est la sienne qui s'applique.",
     "termsLabel": "Modalités de paiement",
     "termsPlaceholder": "p. ex. Net 30 jours",
     "termsNote": "Imprimées sur chaque relevé telles que vous les écrivez. Nécessaires sur un relevé de plus de 500 $ pour que l'entreprise récupère la taxe.",
@@ -1613,6 +1613,8 @@
     "colPickup": "Prise en charge",
     "colRider": "Passager",
     "colFromTo": "De → À",
-    "colTotal": "Total"
+    "colTotal": "Total",
+    "perRideBusiness": "L'entreprise fixe le montant maximal d'une course, dans son portail.",
+    "renameEverywhere": "C'est le nom de l'entreprise : il change auprès de chaque compagnie de taxi avec laquelle elle roule, sur les nouvelles courses et les nouveaux relevés."
   }
 }

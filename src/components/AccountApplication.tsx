@@ -67,7 +67,8 @@ export default function AccountApplication({
   onSettings: () => void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState(app.business_name);
+  // The account takes the business's one name (mgcj-app 20261201020000).
+  const name = app.business_name;
   const [ceiling, setCeiling] = useState("");
   const [terms, setTerms] = useState("");
   const [mode, setMode] = useState<"invoice" | "card">("invoice");
@@ -151,8 +152,9 @@ export default function AccountApplication({
             <div className="ac-card">
               <div className="ac-card-label"><span>{t("accounts.app.approve")}</span></div>
               <div className="ac-field">
-                <label className="ac-small" htmlFor="app-name">{t("accounts.app.accountName")}</label>
-                <input id="app-name" className="ac-input" maxLength={80} value={name} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} />
+                <span className="ac-small">{t("accounts.app.accountName")}</span>
+                <div>{app.business_name}</div>
+                <div className="ac-small">{t("accounts.app.accountNameNote")}</div>
               </div>
               <div className="ac-field">
                 <span className="ac-small">{t("accounts.app.billing")}</span>
