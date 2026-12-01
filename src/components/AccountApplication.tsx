@@ -71,7 +71,9 @@ export default function AccountApplication({
   const name = app.business_name;
   const [ceiling, setCeiling] = useState("");
   const [terms, setTerms] = useState("");
-  const [mode, setMode] = useState<"invoice" | "card">("invoice");
+  // Card per ride is the default (Victor, 2026-12-01); a statement paid later
+  // is the trusting choice, so it comes second, with a warning.
+  const [mode, setMode] = useState<"invoice" | "card">(cardsActive ? "card" : "invoice");
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -159,9 +161,6 @@ export default function AccountApplication({
               <div className="ac-field">
                 <span className="ac-small">{t("accounts.app.billing")}</span>
                 <div className="ac-seg">
-                  <button className={mode === "invoice" ? "on" : ""} disabled={!isAdmin} aria-pressed={mode === "invoice"} onClick={() => setMode("invoice")}>
-                    {t("accounts.app.billingStatement")}
-                  </button>
                   <button
                     className={mode === "card" ? "on" : ""}
                     disabled={!isAdmin || !cardsActive}
@@ -171,12 +170,20 @@ export default function AccountApplication({
                   >
                     {t("accounts.app.billingCard")}
                   </button>
+                  <button className={mode === "invoice" ? "on" : ""} disabled={!isAdmin} aria-pressed={mode === "invoice"} onClick={() => setMode("invoice")}>
+                    {t("accounts.app.billingStatement")}
+                  </button>
                 </div>
               </div>
               <div className="ac-field">
                 <label className="ac-small" htmlFor="app-ceiling">{t("accounts.app.ceiling")}</label>
                 <input id="app-ceiling" className="ac-input" inputMode="decimal" placeholder="$3,000" value={ceiling} disabled={!isAdmin} onChange={(e) => setCeiling(e.target.value)} />
               </div>
+              {mode === "invoice" && (
+                <div className="ac-small" role="note" style={{ color: "var(--c-amber-text)", marginBottom: 12 }}>
+                  {t("accounts.billingInvoiceRisk")}
+                </div>
+              )}
               {mode === "invoice" ? (
                 <div className="ac-field">
                   <label className="ac-small" htmlFor="app-terms">{t("accounts.app.terms")}</label>

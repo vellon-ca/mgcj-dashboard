@@ -932,8 +932,11 @@ function BillingCard({
   const monthlyId = useId();
   const termsId = useId();
   const [terms, setTerms] = useState(account.payment_terms ?? "");
-  const [mode, setMode] = useState<"invoice" | "card" | "card_monthly">(account.billing_mode ?? "invoice");
   const cardOffered = cardsActive || usesCard(account.billing_mode);
+  // Card per ride is the default (Victor, 2026-12-01): no credit risk for the
+  // company. A monthly statement paid later is offered last, with a warning.
+  const [mode, setMode] = useState<"invoice" | "card" | "card_monthly">(
+    account.billing_mode ?? (cardOffered ? "card" : "invoice"));
   const [monthly, setMonthly] = useState(centsToField(account.company_monthly_limit_cents));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -1018,11 +1021,11 @@ function BillingCard({
           <span>{t("accounts.billingTitle")}</span>
         </div>
         <div className="ac-opt-list" role="radiogroup" aria-label={t("accounts.billingTitle")}>
-          <label className={`ac-opt${mode === "invoice" ? " on" : ""}`}>
-            <input type="radio" name={radioName} checked={mode === "invoice"} disabled={!isAdmin} onChange={() => setMode("invoice")} />
+          <label className={`ac-opt${mode === "card" ? " on" : ""}${cardOffered ? "" : " off"}`}>
+            <input type="radio" name={radioName} checked={mode === "card"} disabled={!isAdmin || !cardOffered} onChange={() => setMode("card")} />
             <span>
-              <span className="ac-opt-title">{t("accounts.billingInvoice")}</span>
-              <span className="ac-small">{t("accounts.billingInvoiceNote")}</span>
+              <span className="ac-opt-title">{t("accounts.billingCard")}</span>
+              <span className="ac-small">{cardOffered ? t("accounts.billingCardNote") : t("accounts.billingCardUnavailable")}</span>
             </span>
           </label>
           <label className={`ac-opt${mode === "card_monthly" ? " on" : ""}${cardOffered ? "" : " off"}`}>
@@ -1032,14 +1035,19 @@ function BillingCard({
               <span className="ac-small">{cardOffered ? t("accounts.billingCardMonthlyNote") : t("accounts.billingCardUnavailable")}</span>
             </span>
           </label>
-          <label className={`ac-opt${mode === "card" ? " on" : ""}${cardOffered ? "" : " off"}`}>
-            <input type="radio" name={radioName} checked={mode === "card"} disabled={!isAdmin || !cardOffered} onChange={() => setMode("card")} />
+          <label className={`ac-opt${mode === "invoice" ? " on" : ""}`}>
+            <input type="radio" name={radioName} checked={mode === "invoice"} disabled={!isAdmin} onChange={() => setMode("invoice")} />
             <span>
-              <span className="ac-opt-title">{t("accounts.billingCard")}</span>
-              <span className="ac-small">{cardOffered ? t("accounts.billingCardNote") : t("accounts.billingCardUnavailable")}</span>
+              <span className="ac-opt-title">{t("accounts.billingInvoice")}</span>
+              <span className="ac-small">{t("accounts.billingInvoiceNote")}</span>
             </span>
           </label>
         </div>
+        {mode === "invoice" && account.billing_mode !== "invoice" && (
+          <div className="ac-small" role="note" style={{ color: "var(--c-amber-text)", marginTop: 8 }}>
+            {t("accounts.billingInvoiceRisk")}
+          </div>
+        )}
         {usesCard(account.billing_mode) && mode === account.billing_mode && <CardOnFile accountId={account.id} />}
         {account.billing_mode && mode !== account.billing_mode && (
           <div className="ac-small" style={{ marginTop: 8 }}>{t("accounts.billingSwitchNote")}</div>

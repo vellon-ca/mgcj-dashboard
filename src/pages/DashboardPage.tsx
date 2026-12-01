@@ -1900,8 +1900,9 @@ export default function DashboardPage({
   // The looked-up passenger's business account, for the badge beside "registered".
   const [bookPassengerAccount, setBookPassengerAccount] = useState<string | null>(null);
   // Business accounts the looked-up passenger is an active member of, and how
-  // this booking is billed: "cash", or an account id. The account is
-  // pre-selected (Victor 2026-11-14): dispatch knows from the call how to bill.
+  // this booking is billed: "cash", or an account id. The account is listed
+  // first but never pre-selected (Victor 2026-12-01): dispatch picks it, so a
+  // personal ride is never billed to the business by default.
   // An account ride is booked through book-account-ride, which prices it
   // itself (no discount, no custom price) and checks the account's limits.
   const [bookAccounts, setBookAccounts] = useState<{ account_id: string; account_name: string }[]>([]);
@@ -6752,7 +6753,6 @@ export default function DashboardPage({
                       if (list[0]) {
                         setBookPassengerAccount(list[0].account_name);
                         setBookAccounts(list);
-                        setBookBillTo(list[0].account_id);
                       }
                     }
                     if (data?.name) {
@@ -6879,7 +6879,7 @@ export default function DashboardPage({
                 )}
               </div>
               {/* Bill to: only for a passenger on a business account, the
-                  account first and pre-selected (Victor 2026-11-14). */}
+                  account listed first, never pre-selected (Victor 2026-12-01). */}
               {bookPassengerRegistered && bookAccounts.length > 0 && (
                 <div>
                   <label className="db-modal-label">{t("booking.billTo")}</label>
