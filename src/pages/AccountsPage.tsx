@@ -395,8 +395,6 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
         .ac-form-sub { font-size: 13px; color: var(--c-text-2); line-height: 1.5; margin-bottom: 16px; }
         .ac-field { margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
         .ac-label { font-size: 12px; color: var(--c-text-2); font-weight: 500; }
-        .ac-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
-        .ac-check input { margin-top: 3px; }
         .ac-result { font-size: 13px; margin-top: 12px; display: flex; gap: 8px; align-items: center; }
         .ac-count { background: var(--c-surface-sel); border-radius: 9px; padding: 0 7px; color: var(--c-text); letter-spacing: 0; margin-left: 4px; }
         .ac-applink.compact { margin: 0 16px; padding: 12px; border: 1px solid var(--c-border-subtle); border-radius: 10px; }
@@ -601,7 +599,6 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                         <tr>
                           <th>{t("accounts.colPerson")}</th>
                           <th>{t("accounts.colTeam")}</th>
-                          <th>{t("accounts.colBooks")}</th>
                           <th>{t("accounts.colStatus")}</th>
                         </tr>
                       </thead>
@@ -619,9 +616,6 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                               )}
                             </td>
                             <td className="ac-muted">{teamName(m.team_id)}</td>
-                            <td className={m.role === "booker" ? "" : "ac-muted"}>
-                              {m.role === "booker" ? t("accounts.yes") : t("accounts.no")}
-                            </td>
                             <td>
                               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                                 <span className="ac-dot" style={{ background: STATUS_DOT[m.status] }} />
@@ -790,7 +784,6 @@ function AddOnBehalf({
   const [by, setBy] = useState<"phone" | "email">("phone");
   const [email, setEmail] = useState("");
   const [team, setTeam] = useState("");
-  const [booker, setBooker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
@@ -801,7 +794,7 @@ function AddOnBehalf({
     setResult(null);
     const entry = {
       ...(by === "phone" ? { phone: phone.e164 } : { email: email.trim().toLowerCase() }),
-      role: booker ? "booker" : "rider",
+      role: "rider",
       ...(team ? { team_id: team } : {}),
     };
     const { data, error } = await supabase.rpc("ba_add_members", { p_account: accountId, p_entries: [entry] });
@@ -863,10 +856,6 @@ function AddOnBehalf({
             ))}
           </select>
         </div>
-        <label className="ac-check">
-          <input type="checkbox" checked={booker} onChange={(e) => setBooker(e.target.checked)} />
-          <span>{t("accounts.canBook")}</span>
-        </label>
         {result && (
           <div className="ac-result">
             <span

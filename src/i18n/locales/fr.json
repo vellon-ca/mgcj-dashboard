@@ -1412,10 +1412,7 @@
     "noMatch": "Aucun résultat.",
     "colPerson": "Personne",
     "colTeam": "Équipe",
-    "colBooks": "Réserve pour d'autres",
     "colStatus": "Statut",
-    "yes": "Oui",
-    "no": "Non",
     "status": {
       "active": "Actif",
       "requested": "En attente de l'entreprise",
@@ -1502,7 +1499,6 @@
     "byEmail": "Courriel",
     "emailPlaceholder": "nom@exemple.com",
     "noTeam": "Aucune équipe",
-    "canBook": "Peut réserver pour d'autres (accueil ou coordination)",
     "addAdded": "Invitation envoyée.",
     "addAlready": "Cette personne est déjà sur ce compte.",
     "adding": "Ajout…",

@@ -1412,10 +1412,7 @@
     "noMatch": "Nobody matches.",
     "colPerson": "Person",
     "colTeam": "Team",
-    "colBooks": "Books for others",
     "colStatus": "Status",
-    "yes": "Yes",
-    "no": "No",
     "status": {
       "active": "Active",
       "requested": "Waiting for the business",
@@ -1502,7 +1499,6 @@
     "byEmail": "Email",
     "emailPlaceholder": "name@example.com",
     "noTeam": "No team",
-    "canBook": "Can book rides for others (a front desk or coordinator)",
     "addAdded": "Invite sent.",
     "addAlready": "They're already on this account.",
     "adding": "Adding…",
