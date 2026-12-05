@@ -947,14 +947,17 @@ function DriverDetailPanel({
                     {t("common.activate")}
                   </button>
                 )}
-                <button
-                  className="dd-action-delete"
-                  disabled={!!activeRide}
-                  title={activeRide ? t("drivers.cannotRemoveOnRide") : undefined}
-                  onClick={() => setConfirmAction("delete")}
-                >
-                  {t("drivers.remove")}
-                </button>
+                {/* delete-driver allows admins only (dispatchers do ride ops). */}
+                {isAdmin && (
+                  <button
+                    className="dd-action-delete"
+                    disabled={!!activeRide}
+                    title={activeRide ? t("drivers.cannotRemoveOnRide") : undefined}
+                    onClick={() => setConfirmAction("delete")}
+                  >
+                    {t("drivers.remove")}
+                  </button>
+                )}
               </div>
             </div>
             <div className="dd-profile-sub">
