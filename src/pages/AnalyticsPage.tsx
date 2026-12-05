@@ -259,10 +259,13 @@ const EVENT_LABEL_KEYS: Record<string, string> = {
   "driver.suspended": "event.driverSuspended",
   "driver.reactivated": "event.driverReactivated",
   "driver.deleted": "event.driverDeleted",
+  "driver.removed": "event.driverRemoved",
   "driver.vehicle_updated": "event.driverVehicleUpdated",
   "driver.accessibility_updated": "event.driverAccessibilityUpdated",
   "invite.created": "event.inviteCreated",
   "invite.revoked": "event.inviteRevoked",
+  "invite.sent": "event.inviteSent",
+  "invite.renewed": "event.inviteRenewed",
   "discount.created": "event.discountCreated",
   "discount.deactivated": "event.discountDeactivated",
   "discount.deleted": "event.discountDeleted",
@@ -311,10 +314,13 @@ const EVENT_COLORS: Record<string, string> = {
   "driver.suspended": "#F59E0B",
   "driver.reactivated": "#1D9E75",
   "driver.deleted": "#E24B4A",
+  "driver.removed": "#E24B4A",
   "driver.vehicle_updated": "#60A5FA",
   "driver.accessibility_updated": "#60A5FA",
   "invite.created": "#1D9E75",
   "invite.revoked": "#E24B4A",
+  "invite.sent": "#1D9E75",
+  "invite.renewed": "#1D9E75",
   "discount.created": "#4a9eff",
   "discount.deactivated": "#6B7280",
   "discount.deleted": "#E24B4A",
@@ -396,6 +402,7 @@ function formatEventDetails(type: string, details: any): string {
     case "driver.suspended":
     case "driver.reactivated":
     case "driver.deleted":
+    case "driver.removed":
       return details.driver_name ?? "—";
     case "driver.vehicle_updated": {
       const parts = [
@@ -416,6 +423,9 @@ function formatEventDetails(type: string, details: any): string {
       return `${i18next.t("activity.code")}: ${details.code}${details.name ? ` · ${details.name}` : ""}`;
     case "invite.revoked":
       return `${i18next.t("activity.code")}: ${details.code}${details.name ? ` (${details.name})` : ""}`;
+    case "invite.sent":
+    case "invite.renewed":
+      return `${i18next.t("activity.code")}: ${details.code}${details.name ? ` · ${details.name}` : ""}`;
     case "discount.created":
       return `${details.code}${details.label ? ` — ${details.label}` : ""} · ${
         details.amount_type === "percent"
@@ -5182,10 +5192,13 @@ export default function AnalyticsPage({
                       <option value="driver.suspended">{eventLabel("driver.suspended")}</option>
                       <option value="driver.reactivated">{eventLabel("driver.reactivated")}</option>
                       <option value="driver.deleted">{eventLabel("driver.deleted")}</option>
+                      <option value="driver.removed">{eventLabel("driver.removed")}</option>
                       <option value="driver.vehicle_updated">{eventLabel("driver.vehicle_updated")}</option>
                       <option value="driver.accessibility_updated">{eventLabel("driver.accessibility_updated")}</option>
                       <option value="invite.created">{eventLabel("invite.created")}</option>
                       <option value="invite.revoked">{eventLabel("invite.revoked")}</option>
+                      <option value="invite.sent">{eventLabel("invite.sent")}</option>
+                      <option value="invite.renewed">{eventLabel("invite.renewed")}</option>
                     </optgroup>
                     <optgroup label={t("nav.discounts")}>
                       <option value="discount.created">{eventLabel("discount.created")}</option>

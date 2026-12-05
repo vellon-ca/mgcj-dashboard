@@ -136,8 +136,14 @@ export interface DriverInvite {
   id: string;
   phone: string;
   name: string;
+  // Drivers who ride (20261204010000): written by create_driver_invite.
+  first_name: string | null;
+  last_name: string | null;
   code: string;
   used: boolean;
   created_by: string | null;
   created_at: string;
+  expires_at: string;
+  sent_at: string | null;
+  send_count: number;
 }

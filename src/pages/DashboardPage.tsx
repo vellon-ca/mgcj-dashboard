@@ -47,16 +47,21 @@ import {
 } from "../lib/labels";
 import { canOfferRefund, paidByCard, settlementFigures, settlementRouteOf } from "../lib/rideSettlement";
 import RefundRideModal from "../components/RefundRideModal";
+import AppLinkModal from "../components/AppLinkModal";
 import DriverPicker from "../components/DriverPicker";
 import Icon from "../components/Icon";
 import { driverOptionLabel } from "../lib/driverPickerText";
 import { rankDrivers, type RankedDriver } from "../lib/driverRanking";
 import { mapsScriptUrl } from "../lib/googleMaps";
 import { priceTrip } from "../lib/priceTrip";
+import {
+  QUOTE_MARGIN_MS, QUOTE_REFRESH_MS, quotedFare, requestFareQuote, sameTrip, type HeldFareQuote,
+} from "../lib/fareQuote";
 import { useTheme } from "../theme/ThemeContext";
 import { mapStyle } from "../theme/tokens";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM, type CompanyFrame } from "../lib/serviceAreaFraming";
 import PhoneInput, { usePhoneField } from "../components/PhoneInput";
+import { formatPhoneDisplay } from "../lib/phone";
 
 // CSS colour values (theme variables), handed to .db-status-badge as --dot.
 // Never concatenate an alpha onto these: they are var() references, not hex,
@@ -378,6 +383,16 @@ function IconSettings() {
     </svg>
   );
 }
+function IconQr() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="4" width="6" height="6" rx="1" />
+      <rect x="14" y="4" width="6" height="6" rx="1" />
+      <rect x="4" y="14" width="6" height="6" rx="1" />
+      <path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 20h2M20 14v2" />
+    </svg>
+  );
+}
 function IconSun() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
@@ -551,6 +566,7 @@ function DriverDetailPanel({
   onViewTrail,
   isAdmin,
   driverNumFormat,
+  companyName,
 }: {
   driver: any;
   rides: Ride[];
@@ -569,6 +585,7 @@ function DriverDetailPanel({
   // read-only field instead of a save that fails.
   isAdmin: boolean;
   driverNumFormat: { prefix: string; pad: number };
+  companyName: string | null;
 }) {
   const { t } = useTranslation();
   const [history, setHistory] = useState<any[]>([]);
@@ -875,16 +892,17 @@ function DriverDetailPanel({
           <div className="dd-confirm-box">
             {confirmAction === "delete" ? (
               <>
-                <div className="dd-confirm-title">{t("drivers.deleteTitle")}</div>
+                {/* "Remove from <Company>" (drivers who ride, slice 6):
+                    ends this company's driver account only; their name stays
+                    on past rides and they can be invited again. Only the
+                    driver can delete their own account, from the app. */}
+                <div className="dd-confirm-title">{t("drivers.removeTitle", { company: companyName ?? t("drivers.yourCompany") })}</div>
                 <div className="dd-confirm-body">
                   <Trans
-                    i18nKey="drivers.deleteBody"
-                    values={{ name }}
+                    i18nKey="drivers.removeBody"
+                    values={{ name, company: companyName ?? t("drivers.yourCompany") }}
                     components={{ s: <strong /> }}
                   />
-                </div>
-                <div className="dd-confirm-warning">
-                  {t("drivers.cannotUndo")}
                 </div>
               </>
             ) : confirmAction === "deactivate" ? (
@@ -919,7 +937,7 @@ function DriverDetailPanel({
                 onClick={handleConfirm}
                 disabled={acting}
               >
-                {acting ? "…" : confirmAction === "delete" ? t("drivers.deleteDriver") : confirmAction === "activate" ? t("common.activate") : t("common.confirm")}
+                {acting ? "…" : confirmAction === "delete" ? t("drivers.removeButton") : confirmAction === "activate" ? t("common.activate") : t("common.confirm")}
               </button>
             </div>
           </div>
@@ -969,14 +987,17 @@ function DriverDetailPanel({
                     {t("common.activate")}
                   </button>
                 )}
-                <button
-                  className="dd-action-delete"
-                  disabled={!!activeRide}
-                  title={activeRide ? t("drivers.cannotDeleteOnRide") : undefined}
-                  onClick={() => setConfirmAction("delete")}
-                >
-                  {t("common.delete")}
-                </button>
+                {/* delete-driver allows admins only (dispatchers do ride ops). */}
+                {isAdmin && (
+                  <button
+                    className="dd-action-delete"
+                    disabled={!!activeRide}
+                    title={activeRide ? t("drivers.cannotRemoveOnRide") : undefined}
+                    onClick={() => setConfirmAction("delete")}
+                  >
+                    {t("drivers.remove")}
+                  </button>
+                )}
               </div>
             </div>
             <div className="dd-profile-sub">
@@ -996,7 +1017,7 @@ function DriverDetailPanel({
               {driver.wheelchair_accessible ? " · \u267F" : ""}
             </div>
             <div className="dd-profile-phone">
-              {driver.profile?.phone ?? "—"}
+              {driver.profile?.phone ? formatPhoneDisplay(driver.profile.phone) : "—"}
             </div>
           </div>
         </div>
@@ -1624,6 +1645,9 @@ export default function DashboardPage({
   const [showReports, setShowReports] = useState(initialView === "reports");
   const [showDiscounts, setShowDiscounts] = useState(initialView === "discounts");
   const [showSettings, setShowSettings] = useState(initialView === "settings");
+  // The app-link pop-up: a modal over the board, not a view — a dispatcher
+  // opens it mid-call without losing the ride they are on.
+  const [showAppLink, setShowAppLink] = useState(false);
   const [showAnnouncements, setShowAnnouncements] = useState(
     initialView === "announcements",
   );
@@ -1870,11 +1894,14 @@ export default function DashboardPage({
   // the stored value is an int, so changing prefix/padding never renumbers.
   const [driverNumFormat, setDriverNumFormat] = useState({ prefix: "", pad: 0 });
   const [loading, setLoading] = useState(true);
-  const [inviteName, setInviteName] = useState("");
+  const [inviteFirst, setInviteFirst] = useState("");
+  const [inviteLast, setInviteLast] = useState("");
   const inviteField = usePhoneField();
 
   const [inviteLoading, setInviteLoading] = useState(false);
-  const [inviteSuccess, setInviteSuccess] = useState("");
+  // Per invite card: a text going out, and the last outcome to show under it.
+  const [inviteBusy, setInviteBusy] = useState<string | null>(null);
+  const [inviteNote, setInviteNote] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
   const bookField = usePhoneField();
   const [bookPassengerName, setBookPassengerName] = useState("");
@@ -1919,7 +1946,10 @@ export default function DashboardPage({
   // A requirement, not a tier, and never priced — there is no surcharge for
   // accessible service anywhere in this system (20261005010000).
   const [bookWheelchair, setBookWheelchair] = useState(false);
-  const [bookDistanceMetres, setBookDistanceMetres] = useState<number | null>(null);
+  // The locked quote behind the price on the form (lib/fareQuote.ts). The ref
+  // is what submit reads; the state re-prices the class and the fee preview.
+  const [bookFareQuote, setBookFareQuote] = useState<HeldFareQuote | null>(null);
+  const bookFareQuoteRef = useRef<HeldFareQuote | null>(null);
   const [bookBaseFare, setBookBaseFare] = useState<number | null>(null);
   // The fare box is the fare BEFORE any discount, whether auto-calculated or
   // typed; the discount and what the passenger pays are shown under it and
@@ -1941,6 +1971,10 @@ export default function DashboardPage({
   const [bookDriver, setBookDriver] = useState("");
   const [bookScheduled, setBookScheduled] = useState("");
   const [bookLoading, setBookLoading] = useState(false);
+  // Read by the quote refresh timer, which outlives the render it was made in.
+  const bookLoadingRef = useRef(false);
+  bookLoadingRef.current = bookLoading;
+  const bookPreviewKeyRef = useRef<string | null>(null);
   const [bookError, setBookError] = useState<string | null>(null);
   const activeRideIdsRef = useRef<string[]>([]);
   const pickupInputRef = useRef<HTMLInputElement>(null);
@@ -3209,43 +3243,93 @@ export default function DashboardPage({
     updateMapMarkers(rides);
   }, [rideDetail]);
 
+  // Drivers who ride, slice 6: the code is made by the server
+  // (create_driver_invite: unambiguous alphabet, 7-day expiry), never here.
+  // driver_invites.phone is what the driver's sign-in is matched against, so
+  // the country on the phone field has to be the one they will sign in with.
   async function createInvite(e: React.FormEvent) {
     e.preventDefault();
-    if (!inviteName.trim() || !inviteField.national.trim()) return;
-    // `"+1" + digits` was not a default, it was a corruption: an international
-    // number typed here became "+1447911123456". And driver_invites.phone is
-    // matched against the signup JWT by `consume_invite_code`, so a wrong value
-    // here reaches the driver as "invalid invite code" and never as a phone
-    // problem -- which is why this half must ship with the app's half.
+    const first = inviteFirst.trim(), last = inviteLast.trim();
+    if (!first || !last || !inviteField.national.trim()) {
+      alert(t("drivers.inviteNeedsName"));
+      return;
+    }
     const e164Phone = inviteField.e164;
     if (!e164Phone) {
       alert(t("drivers.inviteInvalidPhone"));
       return;
     }
     setInviteLoading(true);
-    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const { error } = await supabase.from("driver_invites").insert({
-      name: inviteName.trim(),
-      phone: e164Phone,
-      code,
-      used: false,
-      created_by: profile.id,
-      company_id: profile.company_id,
+    const { data, error } = await supabase.rpc("create_driver_invite", {
+      p_first_name: first, p_last_name: last, p_phone: e164Phone,
     });
     setInviteLoading(false);
     if (error) {
       alert(error.message);
       return;
     }
-    setInviteSuccess(code);
-    setInviteName("");
+    const res = data as { ok: boolean; reason?: string; invite?: DriverInvite };
+    if (!res?.ok) {
+      if (res?.reason === "invite_pending" && res.invite) {
+        setInviteNote({ id: res.invite.id, text: t("drivers.invitePending"), ok: false });
+        fetchInvites();
+        return;
+      }
+      alert(t(`drivers.createRefusal.${res?.reason ?? "failed"}`, { defaultValue: t("drivers.createRefusal.failed") }));
+      return;
+    }
+    setInviteFirst("");
+    setInviteLast("");
     inviteField.clear();
     fetchInvites();
     logDispatchEvent({
       companyId: profile.company_id!,
       dispatcherId: profile.id,
       eventType: "invite.created",
-      details: { code, name: inviteName.trim(), phone: e164Phone },
+      details: { code: res.invite!.code, name: `${first} ${last}`, phone: e164Phone },
+    });
+  }
+
+  // Text the invite link (send-driver-invite). An expired invite is renewed
+  // first (new code, new 7 days; the old code dies), then texted: "Resend".
+  async function textInvite(invite: DriverInvite) {
+    setInviteBusy(invite.id);
+    setInviteNote(null);
+    let target = invite;
+    const expired = new Date(invite.expires_at).getTime() <= Date.now();
+    if (expired) {
+      const { data, error } = await supabase.rpc("renew_driver_invite", { p_invite_id: invite.id });
+      const res = data as { ok: boolean; reason?: string; invite?: DriverInvite } | null;
+      if (error || !res?.ok || !res.invite) {
+        setInviteBusy(null);
+        setInviteNote({ id: invite.id, text: t(`drivers.textRefusal.${res?.reason ?? "failed"}`, { defaultValue: t("drivers.textRefusal.failed") }), ok: false });
+        fetchInvites();
+        return;
+      }
+      target = res.invite;
+      logDispatchEvent({
+        companyId: profile.company_id!,
+        dispatcherId: profile.id,
+        eventType: "invite.renewed",
+        details: { code: target.code, old_code: invite.code, name: invite.name, phone: invite.phone },
+      });
+    }
+    const { data, error } = await invokeFunction<{ ok?: boolean; reason?: string }>(
+      "send-driver-invite", { invite_id: target.id },
+    );
+    setInviteBusy(null);
+    fetchInvites();
+    if (error || !data?.ok) {
+      const reason = data?.reason ?? "failed";
+      setInviteNote({ id: invite.id, text: t(`drivers.textRefusal.${reason}`, { defaultValue: t("drivers.textRefusal.failed") }), ok: false });
+      return;
+    }
+    setInviteNote({ id: invite.id, text: t("drivers.textSent", { phone: formatPhoneDisplay(target.phone) }), ok: true });
+    logDispatchEvent({
+      companyId: profile.company_id!,
+      dispatcherId: profile.id,
+      eventType: "invite.sent",
+      details: { code: target.code, name: target.name, phone: target.phone },
     });
   }
 
@@ -3381,73 +3465,62 @@ export default function DashboardPage({
   }, [editingRide]);
 
   useEffect(() => {
-    if (!bookPickupCoords || !bookDropoffCoords) return;
-    if (!(window as any).google?.maps) return;
-    setBookFareLoading(true);
-    setBookFareError(false);
-    const service = new google.maps.DistanceMatrixService();
-    service.getDistanceMatrix(
-      {
-        origins: [
-          new google.maps.LatLng(bookPickupCoords.lat, bookPickupCoords.lng),
-        ],
-        destinations: [
-          new google.maps.LatLng(bookDropoffCoords.lat, bookDropoffCoords.lng),
-        ],
-        travelMode: google.maps.TravelMode.DRIVING,
-      },
-      (response, status) => {
-        setBookFareLoading(false);
-        const element = response?.rows[0]?.elements[0];
-        if (status === "OK" && element?.status === "OK" && element.distance?.value) {
-          setBookDistanceMetres(element.distance.value);
-        } else {
-          setBookFareError(true);
-          setBookDistanceMetres(null);
-        }
-      },
-    );
-  }, [bookPickupCoords, bookDropoffCoords]);
-
-  useEffect(() => {
-    // Manual bookings are always cash; round up to the nearest dollar so the
-    // displayed estimate matches the fare that gets saved. Re-runs whenever
-    // the distance or the selected vehicle class (and its surcharge) changes.
-    // Priced by price_trip(), the server's own formula (lib/priceTrip.ts).
-    if (bookDistanceMetres == null || !bookPickupCoords || !bookDropoffCoords || !profile.company_id) return;
+    // The trip's price comes from quote-fare: one server measurement of the
+    // route, priced with the company's current rates. It replaces the
+    // browser's Distance Matrix call, which measured with a different Google
+    // API than the server's cash completion, so the driver's "collect" amount
+    // routinely differed from what dispatch quoted. Re-quoted every
+    // QUOTE_REFRESH_MS while the form is open, so a rate change shows here.
+    if (!bookingOpen || !bookPickupCoords || !bookDropoffCoords) return;
+    const pickup = bookPickupCoords;
+    const dropoff = bookDropoffCoords;
     let cancelled = false;
-    setBookFareLoading(true);
-    // A class change re-prices without re-measuring, so the error from an
-    // earlier failed price has to be cleared here too, not only on new coords.
-    setBookFareError(false);
-    priceTrip({
-      companyId: profile.company_id,
-      pickup: bookPickupCoords,
-      dropoff: bookDropoffCoords,
-      metres: bookDistanceMetres,
-      vehicleClassId: bookVehicleClassId || null,
-      // Unrounded: cash is rounded once, on fare + booking fee (bookQuote).
-      paymentMethod: "card",
-    }).then((fare) => {
+    const load = async (first: boolean) => {
+      if (first) {
+        setBookFareLoading(true);
+        setBookFareError(false);
+      }
+      const q = await requestFareQuote(pickup, dropoff);
       if (cancelled) return;
-      setBookFareLoading(false);
-      if (fare == null) {
-        setBookFareError(true);
+      if (first) setBookFareLoading(false);
+      if (!q) {
+        // A failed refresh keeps the quote on screen; submit renews it.
+        if (first) {
+          bookFareQuoteRef.current = null;
+          setBookFareQuote(null);
+          setBookFareError(true);
+        }
         return;
       }
-      setBookBaseFare(fare);
-    });
+      bookFareQuoteRef.current = q;
+      setBookFareQuote(q);
+    };
+    void load(true);
+    const timer = setInterval(() => {
+      if (!bookLoadingRef.current) void load(false);
+    }, QUOTE_REFRESH_MS);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [bookDistanceMetres, bookVehicleClassId, bookPickupCoords, bookDropoffCoords, profile.company_id]);
+  }, [bookingOpen, bookPickupCoords, bookDropoffCoords]);
+
+  useEffect(() => {
+    // The selected class's fare, straight from the quote (it prices every
+    // class at once): switching class makes no call. Pre-discount and
+    // unrounded; cash is rounded once, on fare + booking fee (bookQuote).
+    if (!bookFareQuote) return;
+    setBookFareError(false);
+    setBookBaseFare(quotedFare(bookFareQuote, bookVehicleClassId || null));
+  }, [bookFareQuote, bookVehicleClassId]);
 
   useEffect(() => {
     // A recalculated trip price replaces whatever is in the box, as it always
-    // has: a new route or vehicle class is a new fare.
-    if (bookBaseFare == null) return;
+    // has: a new route or vehicle class is a new fare. Not a custom price the
+    // dispatcher typed: the 15 s re-quote must never overwrite that.
+    if (bookBaseFare == null || bookCustom) return;
     setBookFare(bookBaseFare.toFixed(2));
-  }, [bookBaseFare]);
+  }, [bookBaseFare, bookCustom]);
 
   useEffect(() => {
     // What the passenger will pay: the same discount call submit makes, on the
@@ -3456,9 +3529,16 @@ export default function DashboardPage({
     // saved app offer never applies to a dispatch booking (20261025010000);
     // the dispatcher picks the code. Then the booking fee on the result, so
     // dispatch quotes the caller the full price.
-    setBookDiscountLine(null);
-    setBookQuote(null);
+    // Re-run on every quote refresh too (bookFareQuote), so a booking-fee
+    // change shows; clear the lines only when what is being priced changed,
+    // or they would blink every 15 s.
     const fare = bookCustom ? parseFloat(bookFare) : (bookBaseFare ?? NaN);
+    const previewKey = `${fare}|${bookDiscountCode.trim()}|${bookPassengerId ?? ""}|${bookPickupCoords?.lat},${bookPickupCoords?.lng}`;
+    if (previewKey !== bookPreviewKeyRef.current) {
+      bookPreviewKeyRef.current = previewKey;
+      setBookDiscountLine(null);
+      setBookQuote(null);
+    }
     if (!profile.company_id || !bookPickupCoords || !Number.isFinite(fare) || fare <= 0) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
@@ -3503,40 +3583,28 @@ export default function DashboardPage({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [bookFare, bookBaseFare, bookCustom, bookDiscountCode, bookPassengerId, bookPickupCoords, profile.company_id, t]);
+  }, [bookFare, bookBaseFare, bookCustom, bookDiscountCode, bookPassengerId, bookPickupCoords, bookFareQuote, profile.company_id, t]);
 
   useEffect(() => {
     // Fetches the distance for the current pickup/dropoff unconditionally
     // (including on initial edit-form load) so it's cached and ready for
     // the recalculation effect below — without needing to re-fetch it
-    // separately just because the vehicle class changed.
+    // separately just because the vehicle class changed. From quote-fare,
+    // which records the measurement: edit-ride reuses it on save, so a
+    // relocate saves at the price previewed here (it used to preview with
+    // Distance Matrix and save with Directions). Mid-ride the save prices
+    // driven + remaining from the car's position, which no preview can know.
     if (!editPickupCoords || !editDropoffCoords) return;
-    if (!(window as any).google?.maps) return;
+    let cancelled = false;
     setEditFareLoading(true);
-    const service = new google.maps.DistanceMatrixService();
-    service.getDistanceMatrix(
-      {
-        origins: [
-          new google.maps.LatLng(editPickupCoords.lat, editPickupCoords.lng),
-        ],
-        destinations: [
-          new google.maps.LatLng(
-            editDropoffCoords.lat,
-            editDropoffCoords.lng,
-          ),
-        ],
-        travelMode: google.maps.TravelMode.DRIVING,
-      },
-      (response, status) => {
-        setEditFareLoading(false);
-        const element = response?.rows[0]?.elements[0];
-        setEditDistanceMetres(
-          status === "OK" && element?.status === "OK" && element.distance?.value
-            ? element.distance.value
-            : null,
-        );
-      },
-    );
+    void requestFareQuote(editPickupCoords, editDropoffCoords).then((q) => {
+      if (cancelled) return;
+      setEditFareLoading(false);
+      setEditDistanceMetres(q?.metres ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [editPickupCoords, editDropoffCoords]);
 
   useEffect(() => {
@@ -3787,7 +3855,8 @@ export default function DashboardPage({
     setBookPassengerRegistered(false);
     setBookDiscountCode("");
     setBookVehicleClassId("");
-    setBookDistanceMetres(null);
+    bookFareQuoteRef.current = null;
+    setBookFareQuote(null);
     setBookBaseFare(null);
     setBookDiscountLine(null);
     setBookPassengerId(null);
@@ -3942,9 +4011,41 @@ export default function DashboardPage({
         }
         passengerProfile = { id: guestResult.id, name: guestResult.name };
       }
-      // The pre-discount fare: the server's usual price, or the custom one.
-      // The discount is applied here, once.
-      const baseFare = bookCustom ? parseFloat(bookFare) || null : bookBaseFare;
+      // The locked quote this ride is booked on: the one on screen, renewed
+      // first if it is about to run out (the renewal is capped at the shown
+      // price, so it can only stay or go down). The database copies the fare
+      // from it at insert; without one (quote-fare unreachable) the ride books
+      // as before and is priced again at completion.
+      let quote = bookFareQuoteRef.current;
+      if (quote && !sameTrip(quote, bookPickupCoords, bookDropoffCoords)) quote = null;
+      if (bookCustom) {
+        // A custom price rides on its own quote and is written at insert.
+        // It used to be set by an edit-ride call after the insert, which an
+        // immediate ride lost to auto-dispatch (the status moved under it)
+        // and which let the offered driver see the usual price first.
+        quote = await requestFareQuote(bookPickupCoords, bookDropoffCoords, undefined, {
+          fare: parseFloat(bookFare),
+          reason: bookCustomReason.trim(),
+        });
+        if (!quote) {
+          setBookError(t("booking.customQuoteFailed"));
+          setBookLoading(false);
+          return;
+        }
+      } else if (quote && quote.expiresAt - Date.now() < QUOTE_MARGIN_MS) {
+        quote = await requestFareQuote(quote.pickup, quote.dropoff, quote.quote_id);
+        if (quote) {
+          bookFareQuoteRef.current = quote;
+          setBookFareQuote(quote);
+        }
+      }
+      // The pre-discount fare: the quote's usual price, or the custom one.
+      // The discount is applied here, once (the trigger applies the same).
+      const baseFare = bookCustom
+        ? parseFloat(bookFare) || null
+        : quote
+          ? quotedFare(quote, bookVehicleClassId || null)
+          : bookBaseFare;
       let finalFare = baseFare;
       let preDiscountFare: number | null = null;
       let discountAmount: number | null = null;
@@ -3989,8 +4090,8 @@ export default function DashboardPage({
 
       // Manual bookings are always cash. With a booking fee, cash is rounded
       // once, on fare + fee, and the round-up is part of the fee; without one
-      // the fare is rounded up, as before. The server prices a cash ride again
-      // at completion either way (a custom price excepted); this is the quote.
+      // the fare is rounded up, as before. apply_fare_quote applies the same
+      // rule to the quote's fare at insert, and the driver collects that.
       if (finalFare != null && !(bookQuote && bookQuote.fee > 0)) {
         finalFare = Math.ceil(finalFare);
       }
@@ -4013,6 +4114,7 @@ export default function DashboardPage({
         payment_method: "cash",
         vehicle_class_id: bookVehicleClassId || null,
         requires_wheelchair: bookWheelchair,
+        fare_quote_id: quote?.quote_id ?? null,
       };
       if (bookScheduled) {
         rideData.status = "scheduled";
@@ -4028,7 +4130,9 @@ export default function DashboardPage({
         .select("id")
         .single();
       if (error) {
-        setBookError(error.message);
+        // Drivers who ride: the guard_own_ride trigger refuses a ride given to
+        // a driver account of its own passenger's person.
+        setBookError(/\bown_ride\b/.test(error.message) ? t("dispatch.ownRide") : error.message);
         setBookLoading(false);
         return;
       }
@@ -4049,22 +4153,6 @@ export default function DashboardPage({
         if (notifyError) {
           console.error("[booking] dispatch-assign-ride", notifyError);
           alert(t("booking.errDriverNotNotified"));
-        }
-      }
-      // A custom price is recorded by edit-ride (who, why, the usual fare),
-      // which a client write cannot do: the custom-price columns are
-      // server-owned. Interim, until the new-ride form is redesigned: the ride
-      // is created at the usual price and re-priced straight after.
-      if (bookCustom && inserted && baseFare != null) {
-        const { error: customError } = await invokeFunction("edit-ride", {
-          ride_id: inserted.id,
-          action: "relocate",
-          fare_override: baseFare,
-          fare_custom_reason: bookCustomReason.trim(),
-        });
-        if (customError) {
-          console.error("[booking] custom price", customError);
-          alert(t("booking.customNotSaved"));
         }
       }
       logDispatchEvent({
@@ -4134,6 +4222,13 @@ export default function DashboardPage({
         if (confirm(t("dispatch.confirmMismatch", { reason }))) {
           return assignDriver(rideId, driverId, true);
         }
+        setAssigningRide(null);
+        return;
+      }
+      // Drivers who ride: this driver is the ride's passenger (another of
+      // their accounts). A refusal, not a confirmable warning.
+      if (res.status === 409 && body.error === "own_ride") {
+        alert(t("dispatch.ownRide"));
         setAssigningRide(null);
         return;
       }
@@ -4467,15 +4562,17 @@ export default function DashboardPage({
     );
     if (!res.ok) {
       const { error } = await res.json();
-      alert(t("drivers.errDeleteFailed", { reason: error }));
+      alert(t("drivers.errRemoveFailed", { reason: error }));
       return;
     }
     setSelectedDriver(null);
     fetchDrivers();
+    // "Remove from <Company>" since drivers who ride, slice 6: this company's
+    // driver account only; the name stays on its rides.
     logDispatchEvent({
       companyId: profile.company_id!,
       dispatcherId: profile.id,
-      eventType: "driver.deleted",
+      eventType: "driver.removed",
       details: { driver_id: driverId, driver_name: driverName },
     });
   }
@@ -5100,7 +5197,6 @@ export default function DashboardPage({
         .db-driver-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .db-car-num { margin-left: auto; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 600; color: var(--c-text-2); letter-spacing: 0.08em; }
         .db-driver-sub { font-size: 11px; color: var(--c-text-2); margin-top: 1px; }
-        .db-driver-phone { font-size: 11px; color: var(--c-text-2); margin-top: 3px; }
         .db-online-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-left: auto; }
         .db-driver-status-on-ride, .db-driver-status-available { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--c-text); margin-top: 3px; font-weight: 500; }
         .db-driver-status-on-ride::before, .db-driver-status-available::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
@@ -5151,6 +5247,10 @@ export default function DashboardPage({
         .db-invite-code { font-size: 15px; font-weight: 700; color: var(--c-text); letter-spacing: 0.18em; font-variant-numeric: tabular-nums; }
         .db-revoke-btn { background: var(--c-surface-alt); color: var(--c-red); border: 1px solid var(--c-border); border-radius: 6px; padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: system-ui, sans-serif; transition: border-color 0.12s; }
         .db-revoke-btn:hover { border-color: var(--c-red); }
+        .db-copy-btn { background: var(--c-surface-alt); color: var(--c-text); border: 1px solid var(--c-border); border-radius: 6px; padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: system-ui, sans-serif; transition: border-color 0.12s; }
+        .db-copy-btn:hover { border-color: var(--c-text-3); }
+        .db-copy-icon { padding: 3px 7px; display: inline-flex; align-items: center; }
+        .db-copy-btn:disabled, .db-revoke-btn:disabled { opacity: 0.5; cursor: default; }
         .db-map-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
         .db-map { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
         .db-overlay { flex: 1; overflow: hidden; background: var(--c-bg); display: flex; flex-direction: column; }
@@ -5557,6 +5657,16 @@ export default function DashboardPage({
                 {navExpanded && <span className="db-nav-label">{t("nav.discounts")}</span>}
               </button>
             )}
+            <button
+              className={`db-nav-utility db-nav-applink${showAppLink ? " active-util" : ""}`}
+              onClick={() => setShowAppLink(true)}
+              title={t("nav.appLink")}
+            >
+              <span className="db-nav-icon">
+                <IconQr />
+              </span>
+              {navExpanded && <span className="db-nav-label">{t("nav.appLink")}</span>}
+            </button>
             <button
               className={`db-nav-utility db-nav-settings${showSettings ? " active-util" : ""}`}
               onClick={() => {
@@ -6067,17 +6177,27 @@ export default function DashboardPage({
                       className="db-invite-form"
                       style={{ marginTop: 8 }}
                     >
-                      <input
-                        className="db-invite-input"
-                        placeholder={t("settings.fullNamePlaceholder")}
-                        value={inviteName}
-                        onChange={(e) => setInviteName(e.target.value)}
-                      />
-                      {/* The invite is matched on phone by
-                          `consume_invite_code`, so the country here has to be
-                          the one the driver will sign up with: a mismatch
-                          surfaces to them as "invalid invite code", which
-                          names nothing about the number. */}
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <input
+                          className="db-invite-input"
+                          style={{ flex: 1, minWidth: 0 }}
+                          placeholder={t("drivers.firstNamePlaceholder")}
+                          value={inviteFirst}
+                          onChange={(e) => setInviteFirst(e.target.value)}
+                          autoComplete="off"
+                        />
+                        <input
+                          className="db-invite-input"
+                          style={{ flex: 1, minWidth: 0 }}
+                          placeholder={t("drivers.lastNamePlaceholder")}
+                          value={inviteLast}
+                          onChange={(e) => setInviteLast(e.target.value)}
+                          autoComplete="off"
+                        />
+                      </div>
+                      {/* The driver's sign-in is matched against this number,
+                          so the country has to be the one they sign in with:
+                          a mismatch reaches them as "Wrong number". */}
                       <PhoneInput field={inviteField} />
                       <div className="db-phone-hint">{t("common.phoneCountryHint")}</div>
                       <button
@@ -6085,53 +6205,14 @@ export default function DashboardPage({
                         type="submit"
                         disabled={inviteLoading}
                       >
-                        {inviteLoading ? t("drivers.creating") : t("drivers.generateInvite")}
+                        {inviteLoading ? t("drivers.creating") : t("drivers.createInvite")}
                       </button>
                     </form>
-                    {inviteSuccess && (
-                      <div className="db-invite-success">
-                        <div
-                          style={{
-                            fontSize: 11,
-                            color: "var(--c-green)",
-                            marginBottom: 4,
-                          }}
-                        >
-                          {t("drivers.inviteCreated")}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 24,
-                            fontWeight: 700,
-                            letterSpacing: "0.2em",
-                            color: "var(--c-text)",
-                          }}
-                        >
-                          {inviteSuccess}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 11,
-                            color: "var(--c-text-2)",
-                            marginTop: 4,
-                          }}
-                        >
-                          {t("drivers.inviteNumberOnly")}
-                        </div>
-                        <button
-                          className="db-cancel-assign-btn"
-                          style={{ marginTop: 8 }}
-                          onClick={() => setInviteSuccess("")}
-                        >
-                          {t("drivers.dismiss")}
-                        </button>
-                      </div>
-                    )}
                     {pendingInvites.length > 0 && (
                       <>
                         <div className="db-section-divider">
                           <span className="db-section-divider-title">
-                            {t("drivers.pendingInvites")}
+                            {t("drivers.invites")}
                           </span>
                           <span
                             className="db-section-divider-count"
@@ -6140,45 +6221,79 @@ export default function DashboardPage({
                             {pendingInvites.length}
                           </span>
                         </div>
-                        {pendingInvites.map((invite) => (
-                          <div key={invite.id} className="db-invite-card">
-                            <div className="db-invite-card-top">
-                              <div className="db-invite-name">
-                                {invite.name}
-                              </div>
-                              <span
-                                className="db-status-badge"
-                                style={{ "--dot": "var(--c-amber)" } as React.CSSProperties}
-                              >
-                                {t("drivers.pending")}
-                              </span>
-                            </div>
-                            <div className="db-invite-phone">
-                              {invite.phone}
-                            </div>
-                            <div className="db-invite-code-row">
-                              <span className="db-invite-code">
-                                {invite.code}
-                              </span>
-                              <div style={{ display: "flex", gap: 6 }}>
-                                <button
-                                  className="db-revoke-btn"
-                                  style={{ fontSize: 11 }}
-                                  onClick={() => navigator.clipboard.writeText(invite.code)}
-                                  title={t("discounts.copyCode")}
+                        {pendingInvites.map((invite) => {
+                          // Status is derived, never stored (design 10.2):
+                          // joined invites are not in this list.
+                          const msLeft = new Date(invite.expires_at).getTime() - Date.now();
+                          const expired = msLeft <= 0;
+                          const status = expired ? "expired" : invite.sent_at ? "sent" : "created";
+                          const daysLeft = Math.max(1, Math.ceil(msLeft / 86_400_000));
+                          const busy = inviteBusy === invite.id;
+                          const note = inviteNote?.id === invite.id ? inviteNote : null;
+                          return (
+                            <div key={invite.id} className="db-invite-card">
+                              <div className="db-invite-card-top">
+                                <div className="db-invite-name">
+                                  {invite.first_name && invite.last_name
+                                    ? `${invite.first_name} ${invite.last_name}`
+                                    : invite.name}
+                                </div>
+                                <span
+                                  className="db-status-badge"
+                                  style={{ "--dot": status === "expired" ? "var(--c-red)" : status === "sent" ? "var(--c-green)" : "var(--c-amber)" } as React.CSSProperties}
                                 >
-                                  {t("drivers.copy")}
-                                </button>
-                                <button
-                                  className="db-revoke-btn"
-                                  onClick={() => revokeInvite(invite.id)}
-                                >
-                                  {t("drivers.revoke")}
-                                </button>
+                                  {t(`drivers.inviteStatus.${status}`)}
+                                </span>
                               </div>
+                              <div className="db-invite-phone">
+                                {formatPhoneDisplay(invite.phone)}
+                                {" · "}
+                                {expired ? t("drivers.inviteExpired") : t("drivers.expiresInDays", { count: daysLeft })}
+                              </div>
+                              <div className="db-invite-code-row">
+                                <span
+                                  className="db-invite-code"
+                                  style={expired ? { color: "var(--c-text-3)", textDecoration: "line-through" } : undefined}
+                                >
+                                  {invite.code}
+                                </span>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  {!expired && (
+                                    <button
+                                      className="db-copy-btn db-copy-icon"
+                                      onClick={() => navigator.clipboard.writeText(invite.code)}
+                                      title={t("discounts.copyCode")}
+                                      aria-label={t("discounts.copyCode")}
+                                    >
+                                      <Icon name="copy" size={13} />
+                                    </button>
+                                  )}
+                                  <button
+                                    className="db-copy-btn"
+                                    disabled={busy}
+                                    onClick={() => textInvite(invite)}
+                                  >
+                                    {busy ? t("drivers.texting") : expired ? t("drivers.resend") : invite.sent_at ? t("drivers.textAgain") : t("drivers.textLink")}
+                                  </button>
+                                  <button
+                                    className="db-revoke-btn"
+                                    disabled={busy}
+                                    onClick={() => revokeInvite(invite.id)}
+                                  >
+                                    {t("drivers.revoke")}
+                                  </button>
+                                </div>
+                              </div>
+                              {note && (
+                                <div
+                                  style={{ fontSize: 11, marginTop: 6, color: note.ok ? "var(--c-green)" : "var(--c-red)" }}
+                                >
+                                  {note.text}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </>
                     )}
                     <div className="db-section-divider">
@@ -6270,6 +6385,11 @@ export default function DashboardPage({
                                 {(driver as any).vehicle_class_name ? ` · ${(driver as any).vehicle_class_name}` : ""}
                                 {driver.wheelchair_accessible ? " \u00B7 \u267F" : ""}
                               </div>
+                              {(driver as any).profile?.phone && (
+                                <div className="db-driver-sub">
+                                  {formatPhoneDisplay((driver as any).profile.phone)}
+                                </div>
+                              )}
                               {!isAccountActive ? (
                                 <div style={{ fontSize: 11, color: "var(--c-red)", marginTop: 3, fontWeight: 500 }}>
                                   {t("common.deactivated")}
@@ -6303,9 +6423,6 @@ export default function DashboardPage({
                                   : "var(--c-text-3)",
                               }}
                             />
-                          </div>
-                          <div className="db-driver-phone">
-                            {(driver as any).profile?.phone ?? ""}
                           </div>
                         </div>
                       );
@@ -6407,6 +6524,7 @@ export default function DashboardPage({
                   onDelete={() => deleteDriver(selectedDriver.id)}
                   isAdmin={isAdmin}
                   driverNumFormat={driverNumFormat}
+                  companyName={companyName}
                   onVehicleUpdated={(updates) => { setSelectedDriver((prev: any) => ({ ...prev, ...updates })); fetchDrivers(); }}
                   onOverlayChange={setDetailOverlayActive}
                   onViewTrail={() => openTrail(selectedDriver)}
@@ -7154,6 +7272,14 @@ export default function DashboardPage({
             </form>
           </div>
         </div>
+      )}
+
+      {showAppLink && profile.company_id && (
+        <AppLinkModal
+          companyId={profile.company_id}
+          companyName={companyName}
+          onClose={() => setShowAppLink(false)}
+        />
       )}
 
       {refundTarget && (
