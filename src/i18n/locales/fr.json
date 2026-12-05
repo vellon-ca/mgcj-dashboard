@@ -351,7 +351,7 @@
     "customFareRequired": "Saisissez le tarif personnalisé.",
     "customReasonRequired": "Indiquez la raison du prix personnalisé.",
     "customConfirm": "Le tarif habituel est de {{usual}} $. Réserver à {{custom}} $?",
-    "customNotSaved": "La course a été réservée au prix habituel : le prix personnalisé n'a pas pu être enregistré. Modifiez la course pour le définir.",
+    "customQuoteFailed": "Impossible d'appliquer le prix personnalisé. Rien n'a été réservé; réessayez.",
     "noPrice": "Impossible de calculer le prix de ce trajet. Utilisez Modifier le prix pour en fixer un.",
     "errDriverNotNotified": "La course est réservée, mais le chauffeur n'a pas pu être averti. Réassignez-la depuis la fiche de la course pour qu'il reçoive l'alerte.",
     "errDriverUnavailable": "Ce chauffeur ne peut pas prendre une course immédiate pour le moment — choisissez-en un autre ou laissez-la non assignée.",

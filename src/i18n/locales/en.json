@@ -351,7 +351,7 @@
     "customFareRequired": "Enter the custom fare.",
     "customReasonRequired": "Give a reason for the custom price.",
     "customConfirm": "The usual fare is ${{usual}}. Book at ${{custom}}?",
-    "customNotSaved": "The ride was booked at the usual price: the custom price could not be saved. Edit the ride to set it.",
+    "customQuoteFailed": "Could not set the custom price. Nothing was booked; try again.",
     "noPrice": "Could not price this trip. Use Change price to set one.",
     "errDriverNotNotified": "The ride is booked, but the driver could not be notified. Re-assign it from the ride card so they get the alert.",
     "errDriverUnavailable": "That driver can't take an immediate ride right now — pick another or leave it unassigned.",

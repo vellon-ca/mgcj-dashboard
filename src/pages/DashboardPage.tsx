@@ -3733,7 +3733,21 @@ export default function DashboardPage({
       // as before and is priced again at completion.
       let quote = bookFareQuoteRef.current;
       if (quote && !sameTrip(quote, bookPickupCoords, bookDropoffCoords)) quote = null;
-      if (quote && quote.expiresAt - Date.now() < QUOTE_MARGIN_MS) {
+      if (bookCustom) {
+        // A custom price rides on its own quote and is written at insert.
+        // It used to be set by an edit-ride call after the insert, which an
+        // immediate ride lost to auto-dispatch (the status moved under it)
+        // and which let the offered driver see the usual price first.
+        quote = await requestFareQuote(bookPickupCoords, bookDropoffCoords, undefined, {
+          fare: parseFloat(bookFare),
+          reason: bookCustomReason.trim(),
+        });
+        if (!quote) {
+          setBookError(t("booking.customQuoteFailed"));
+          setBookLoading(false);
+          return;
+        }
+      } else if (quote && quote.expiresAt - Date.now() < QUOTE_MARGIN_MS) {
         quote = await requestFareQuote(quote.pickup, quote.dropoff, quote.quote_id);
         if (quote) {
           bookFareQuoteRef.current = quote;
@@ -3854,22 +3868,6 @@ export default function DashboardPage({
         if (notifyError) {
           console.error("[booking] dispatch-assign-ride", notifyError);
           alert(t("booking.errDriverNotNotified"));
-        }
-      }
-      // A custom price is recorded by edit-ride (who, why, the usual fare),
-      // which a client write cannot do: the custom-price columns are
-      // server-owned. Interim, until the new-ride form is redesigned: the ride
-      // is created at the usual price and re-priced straight after.
-      if (bookCustom && inserted && baseFare != null) {
-        const { error: customError } = await invokeFunction("edit-ride", {
-          ride_id: inserted.id,
-          action: "relocate",
-          fare_override: baseFare,
-          fare_custom_reason: bookCustomReason.trim(),
-        });
-        if (customError) {
-          console.error("[booking] custom price", customError);
-          alert(t("booking.customNotSaved"));
         }
       }
       logDispatchEvent({

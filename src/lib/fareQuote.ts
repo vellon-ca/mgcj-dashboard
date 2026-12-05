@@ -17,6 +17,7 @@ export type FareQuote = {
   class_fares: Record<string, number>;
   area: { id: string; name: string; mode: "flat" | "percent"; amount: number } | null;
   polyline: string | null;
+  custom_fare?: number | null;
 };
 
 /** A quote plus when it expires and the exact points it was asked for. */
@@ -36,6 +37,10 @@ export async function requestFareQuote(
   pickup: { lat: number; lng: number },
   dropoff: { lat: number; lng: number },
   renewOf?: string,
+  // A dispatcher's custom price (with its reason): the quote carries it and
+  // the ride is created at it in one write (fare_custom), never at the usual
+  // price first. Always a fresh quote.
+  custom?: { fare: number; reason: string },
 ): Promise<HeldFareQuote | null> {
   const { data, error } = await invokeFunction<FareQuote & { ok?: boolean }>("quote-fare", {
     pickup_lat: pickup.lat,
@@ -43,6 +48,7 @@ export async function requestFareQuote(
     dropoff_lat: dropoff.lat,
     dropoff_lng: dropoff.lng,
     ...(renewOf ? { renew_of: renewOf } : {}),
+    ...(custom ? { custom_fare: custom.fare, custom_reason: custom.reason } : {}),
   });
   if (error || !data?.ok || !data.quote_id) return null;
   return { ...data, expiresAt: Date.now() + data.expires_in_ms, pickup, dropoff };
