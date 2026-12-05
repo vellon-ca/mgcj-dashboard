@@ -312,6 +312,23 @@
     "deactivatedHelp": "Contact an admin at your company to restore access.",
     "takingLonger": "Taking longer than usual."
   },
+  "appLink": {
+    "title": "Your app link",
+    "sub": "Passengers who open this link or scan the code get the app, set up for {{company}}.",
+    "loading": "Loading…",
+    "loadError": "We couldn't load your link. Try again.",
+    "noSlug": "Your company doesn't have an app link yet. Contact Vellon support.",
+    "qrLabel": "QR code for your app link",
+    "copy": "Copy",
+    "copied": "Copied",
+    "downloadPng": "Download QR (PNG)",
+    "downloadSvg": "Download QR (SVG)",
+    "printPoster": "Print a poster",
+    "posterTitle": "Book a ride with {{company}}",
+    "posterSub": "Scan with your phone's camera to get the app.",
+    "posterFoot": "Or type this link into your browser.",
+    "yourCompany": "your company"
+  },
   "attention": {
     "empty": "Nothing needs attention.",
     "everyDriverDeclinedRide": "Every driver declined this ride",
@@ -842,7 +859,8 @@
     "settings": "Settings",
     "soon": "Soon",
     "lightMode": "Light mode",
-    "darkMode": "Dark mode"
+    "darkMode": "Dark mode",
+    "appLink": "App link"
   },
   "noShow": {
     "reportedNoArrival": "Reported {{filed}} (arrival time not recorded)",

@@ -46,6 +46,7 @@ import {
 } from "../lib/labels";
 import { canOfferRefund, settlementFigures, settlementRouteOf } from "../lib/rideSettlement";
 import RefundRideModal from "../components/RefundRideModal";
+import AppLinkModal from "../components/AppLinkModal";
 import DriverPicker from "../components/DriverPicker";
 import Icon from "../components/Icon";
 import { driverOptionLabel } from "../lib/driverPickerText";
@@ -350,6 +351,16 @@ function IconSettings() {
       <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
       <circle cx="15" cy="7" r="2" />
       <circle cx="9" cy="17" r="2" />
+    </svg>
+  );
+}
+function IconQr() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="4" width="6" height="6" rx="1" />
+      <rect x="14" y="4" width="6" height="6" rx="1" />
+      <rect x="4" y="14" width="6" height="6" rx="1" />
+      <path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 20h2M20 14v2" />
     </svg>
   );
 }
@@ -1571,6 +1582,9 @@ export default function DashboardPage({
   const [showReports, setShowReports] = useState(initialView === "reports");
   const [showDiscounts, setShowDiscounts] = useState(initialView === "discounts");
   const [showSettings, setShowSettings] = useState(initialView === "settings");
+  // The app-link pop-up: a modal over the board, not a view — a dispatcher
+  // opens it mid-call without losing the ride they are on.
+  const [showAppLink, setShowAppLink] = useState(false);
   const [showAnnouncements, setShowAnnouncements] = useState(
     initialView === "announcements",
   );
@@ -5333,6 +5347,16 @@ export default function DashboardPage({
               </button>
             )}
             <button
+              className={`db-nav-utility db-nav-applink${showAppLink ? " active-util" : ""}`}
+              onClick={() => setShowAppLink(true)}
+              title={t("nav.appLink")}
+            >
+              <span className="db-nav-icon">
+                <IconQr />
+              </span>
+              {navExpanded && <span className="db-nav-label">{t("nav.appLink")}</span>}
+            </button>
+            <button
               className={`db-nav-utility db-nav-settings${showSettings ? " active-util" : ""}`}
               onClick={() => {
                 navigateTo("settings");
@@ -6834,6 +6858,14 @@ export default function DashboardPage({
             </form>
           </div>
         </div>
+      )}
+
+      {showAppLink && profile.company_id && (
+        <AppLinkModal
+          companyId={profile.company_id}
+          companyName={companyName}
+          onClose={() => setShowAppLink(false)}
+        />
       )}
 
       {refundTarget && (
