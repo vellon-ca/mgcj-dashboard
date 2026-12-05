@@ -56,6 +56,7 @@ import { useTheme } from "../theme/ThemeContext";
 import { mapStyle } from "../theme/tokens";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM, type CompanyFrame } from "../lib/serviceAreaFraming";
 import PhoneInput, { usePhoneField } from "../components/PhoneInput";
+import { formatPhoneDisplay } from "../lib/phone";
 
 // CSS colour values (theme variables), handed to .db-status-badge as --dot.
 // Never concatenate an alpha onto these: they are var() references, not hex,
@@ -525,6 +526,7 @@ function DriverDetailPanel({
   onViewTrail,
   isAdmin,
   driverNumFormat,
+  companyName,
 }: {
   driver: any;
   rides: Ride[];
@@ -543,6 +545,7 @@ function DriverDetailPanel({
   // read-only field instead of a save that fails.
   isAdmin: boolean;
   driverNumFormat: { prefix: string; pad: number };
+  companyName: string | null;
 }) {
   const { t } = useTranslation();
   const [history, setHistory] = useState<any[]>([]);
@@ -849,16 +852,17 @@ function DriverDetailPanel({
           <div className="dd-confirm-box">
             {confirmAction === "delete" ? (
               <>
-                <div className="dd-confirm-title">{t("drivers.deleteTitle")}</div>
+                {/* "Remove from <Company>" (drivers who ride, slice 6):
+                    ends this company's driver account only; their name stays
+                    on past rides and they can be invited again. Only the
+                    driver can delete their own account, from the app. */}
+                <div className="dd-confirm-title">{t("drivers.removeTitle", { company: companyName ?? t("drivers.yourCompany") })}</div>
                 <div className="dd-confirm-body">
                   <Trans
-                    i18nKey="drivers.deleteBody"
-                    values={{ name }}
+                    i18nKey="drivers.removeBody"
+                    values={{ name, company: companyName ?? t("drivers.yourCompany") }}
                     components={{ s: <strong /> }}
                   />
-                </div>
-                <div className="dd-confirm-warning">
-                  {t("drivers.cannotUndo")}
                 </div>
               </>
             ) : confirmAction === "deactivate" ? (
@@ -893,7 +897,7 @@ function DriverDetailPanel({
                 onClick={handleConfirm}
                 disabled={acting}
               >
-                {acting ? "…" : confirmAction === "delete" ? t("drivers.deleteDriver") : confirmAction === "activate" ? t("common.activate") : t("common.confirm")}
+                {acting ? "…" : confirmAction === "delete" ? t("drivers.removeButton") : confirmAction === "activate" ? t("common.activate") : t("common.confirm")}
               </button>
             </div>
           </div>
@@ -946,10 +950,10 @@ function DriverDetailPanel({
                 <button
                   className="dd-action-delete"
                   disabled={!!activeRide}
-                  title={activeRide ? t("drivers.cannotDeleteOnRide") : undefined}
+                  title={activeRide ? t("drivers.cannotRemoveOnRide") : undefined}
                   onClick={() => setConfirmAction("delete")}
                 >
-                  {t("common.delete")}
+                  {t("drivers.remove")}
                 </button>
               </div>
             </div>
@@ -970,7 +974,7 @@ function DriverDetailPanel({
               {driver.wheelchair_accessible ? " · \u267F" : ""}
             </div>
             <div className="dd-profile-phone">
-              {driver.profile?.phone ?? "—"}
+              {driver.profile?.phone ? formatPhoneDisplay(driver.profile.phone) : "—"}
             </div>
           </div>
         </div>
@@ -1806,11 +1810,14 @@ export default function DashboardPage({
   // the stored value is an int, so changing prefix/padding never renumbers.
   const [driverNumFormat, setDriverNumFormat] = useState({ prefix: "", pad: 0 });
   const [loading, setLoading] = useState(true);
-  const [inviteName, setInviteName] = useState("");
+  const [inviteFirst, setInviteFirst] = useState("");
+  const [inviteLast, setInviteLast] = useState("");
   const inviteField = usePhoneField();
 
   const [inviteLoading, setInviteLoading] = useState(false);
-  const [inviteSuccess, setInviteSuccess] = useState("");
+  // Per invite card: a text going out, and the last outcome to show under it.
+  const [inviteBusy, setInviteBusy] = useState<string | null>(null);
+  const [inviteNote, setInviteNote] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
   const bookField = usePhoneField();
   const [bookPassengerName, setBookPassengerName] = useState("");
@@ -3115,43 +3122,93 @@ export default function DashboardPage({
     updateMapMarkers(rides);
   }, [rideDetail]);
 
+  // Drivers who ride, slice 6: the code is made by the server
+  // (create_driver_invite: unambiguous alphabet, 7-day expiry), never here.
+  // driver_invites.phone is what the driver's sign-in is matched against, so
+  // the country on the phone field has to be the one they will sign in with.
   async function createInvite(e: React.FormEvent) {
     e.preventDefault();
-    if (!inviteName.trim() || !inviteField.national.trim()) return;
-    // `"+1" + digits` was not a default, it was a corruption: an international
-    // number typed here became "+1447911123456". And driver_invites.phone is
-    // matched against the signup JWT by `consume_invite_code`, so a wrong value
-    // here reaches the driver as "invalid invite code" and never as a phone
-    // problem -- which is why this half must ship with the app's half.
+    const first = inviteFirst.trim(), last = inviteLast.trim();
+    if (!first || !last || !inviteField.national.trim()) {
+      alert(t("drivers.inviteNeedsName"));
+      return;
+    }
     const e164Phone = inviteField.e164;
     if (!e164Phone) {
       alert(t("drivers.inviteInvalidPhone"));
       return;
     }
     setInviteLoading(true);
-    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const { error } = await supabase.from("driver_invites").insert({
-      name: inviteName.trim(),
-      phone: e164Phone,
-      code,
-      used: false,
-      created_by: profile.id,
-      company_id: profile.company_id,
+    const { data, error } = await supabase.rpc("create_driver_invite", {
+      p_first_name: first, p_last_name: last, p_phone: e164Phone,
     });
     setInviteLoading(false);
     if (error) {
       alert(error.message);
       return;
     }
-    setInviteSuccess(code);
-    setInviteName("");
+    const res = data as { ok: boolean; reason?: string; invite?: DriverInvite };
+    if (!res?.ok) {
+      if (res?.reason === "invite_pending" && res.invite) {
+        setInviteNote({ id: res.invite.id, text: t("drivers.invitePending"), ok: false });
+        fetchInvites();
+        return;
+      }
+      alert(t(`drivers.createRefusal.${res?.reason ?? "failed"}`, { defaultValue: t("drivers.createRefusal.failed") }));
+      return;
+    }
+    setInviteFirst("");
+    setInviteLast("");
     inviteField.clear();
     fetchInvites();
     logDispatchEvent({
       companyId: profile.company_id!,
       dispatcherId: profile.id,
       eventType: "invite.created",
-      details: { code, name: inviteName.trim(), phone: e164Phone },
+      details: { code: res.invite!.code, name: `${first} ${last}`, phone: e164Phone },
+    });
+  }
+
+  // Text the invite link (send-driver-invite). An expired invite is renewed
+  // first (new code, new 7 days; the old code dies), then texted: "Resend".
+  async function textInvite(invite: DriverInvite) {
+    setInviteBusy(invite.id);
+    setInviteNote(null);
+    let target = invite;
+    const expired = new Date(invite.expires_at).getTime() <= Date.now();
+    if (expired) {
+      const { data, error } = await supabase.rpc("renew_driver_invite", { p_invite_id: invite.id });
+      const res = data as { ok: boolean; reason?: string; invite?: DriverInvite } | null;
+      if (error || !res?.ok || !res.invite) {
+        setInviteBusy(null);
+        setInviteNote({ id: invite.id, text: t(`drivers.textRefusal.${res?.reason ?? "failed"}`, { defaultValue: t("drivers.textRefusal.failed") }), ok: false });
+        fetchInvites();
+        return;
+      }
+      target = res.invite;
+      logDispatchEvent({
+        companyId: profile.company_id!,
+        dispatcherId: profile.id,
+        eventType: "invite.renewed",
+        details: { code: target.code, old_code: invite.code, name: invite.name, phone: invite.phone },
+      });
+    }
+    const { data, error } = await invokeFunction<{ ok?: boolean; reason?: string }>(
+      "send-driver-invite", { invite_id: target.id },
+    );
+    setInviteBusy(null);
+    fetchInvites();
+    if (error || !data?.ok) {
+      const reason = data?.reason ?? "failed";
+      setInviteNote({ id: invite.id, text: t(`drivers.textRefusal.${reason}`, { defaultValue: t("drivers.textRefusal.failed") }), ok: false });
+      return;
+    }
+    setInviteNote({ id: invite.id, text: t("drivers.textSent", { phone: formatPhoneDisplay(target.phone) }), ok: true });
+    logDispatchEvent({
+      companyId: profile.company_id!,
+      dispatcherId: profile.id,
+      eventType: "invite.sent",
+      details: { code: target.code, name: target.name, phone: target.phone },
     });
   }
 
@@ -4212,15 +4269,17 @@ export default function DashboardPage({
     );
     if (!res.ok) {
       const { error } = await res.json();
-      alert(t("drivers.errDeleteFailed", { reason: error }));
+      alert(t("drivers.errRemoveFailed", { reason: error }));
       return;
     }
     setSelectedDriver(null);
     fetchDrivers();
+    // "Remove from <Company>" since drivers who ride, slice 6: this company's
+    // driver account only; the name stays on its rides.
     logDispatchEvent({
       companyId: profile.company_id!,
       dispatcherId: profile.id,
-      eventType: "driver.deleted",
+      eventType: "driver.removed",
       details: { driver_id: driverId, driver_name: driverName },
     });
   }
@@ -4887,6 +4946,9 @@ export default function DashboardPage({
         .db-invite-code { font-size: 15px; font-weight: 700; color: var(--c-text); letter-spacing: 0.18em; font-variant-numeric: tabular-nums; }
         .db-revoke-btn { background: var(--c-surface-alt); color: var(--c-red); border: 1px solid var(--c-border); border-radius: 6px; padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: system-ui, sans-serif; transition: border-color 0.12s; }
         .db-revoke-btn:hover { border-color: var(--c-red); }
+        .db-copy-btn { background: var(--c-surface-alt); color: var(--c-text); border: 1px solid var(--c-border); border-radius: 6px; padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: system-ui, sans-serif; transition: border-color 0.12s; }
+        .db-copy-btn:hover { border-color: var(--c-text-3); }
+        .db-copy-btn:disabled, .db-revoke-btn:disabled { opacity: 0.5; cursor: default; }
         .db-map-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
         .db-map { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
         .db-overlay { flex: 1; overflow: hidden; background: var(--c-bg); display: flex; flex-direction: column; }
@@ -5766,17 +5828,27 @@ export default function DashboardPage({
                       className="db-invite-form"
                       style={{ marginTop: 8 }}
                     >
-                      <input
-                        className="db-invite-input"
-                        placeholder={t("settings.fullNamePlaceholder")}
-                        value={inviteName}
-                        onChange={(e) => setInviteName(e.target.value)}
-                      />
-                      {/* The invite is matched on phone by
-                          `consume_invite_code`, so the country here has to be
-                          the one the driver will sign up with: a mismatch
-                          surfaces to them as "invalid invite code", which
-                          names nothing about the number. */}
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <input
+                          className="db-invite-input"
+                          style={{ flex: 1, minWidth: 0 }}
+                          placeholder={t("drivers.firstNamePlaceholder")}
+                          value={inviteFirst}
+                          onChange={(e) => setInviteFirst(e.target.value)}
+                          autoComplete="off"
+                        />
+                        <input
+                          className="db-invite-input"
+                          style={{ flex: 1, minWidth: 0 }}
+                          placeholder={t("drivers.lastNamePlaceholder")}
+                          value={inviteLast}
+                          onChange={(e) => setInviteLast(e.target.value)}
+                          autoComplete="off"
+                        />
+                      </div>
+                      {/* The driver's sign-in is matched against this number,
+                          so the country has to be the one they sign in with:
+                          a mismatch reaches them as "Wrong number". */}
                       <PhoneInput field={inviteField} />
                       <div className="db-phone-hint">{t("common.phoneCountryHint")}</div>
                       <button
@@ -5784,53 +5856,14 @@ export default function DashboardPage({
                         type="submit"
                         disabled={inviteLoading}
                       >
-                        {inviteLoading ? t("drivers.creating") : t("drivers.generateInvite")}
+                        {inviteLoading ? t("drivers.creating") : t("drivers.createInvite")}
                       </button>
                     </form>
-                    {inviteSuccess && (
-                      <div className="db-invite-success">
-                        <div
-                          style={{
-                            fontSize: 11,
-                            color: "var(--c-green)",
-                            marginBottom: 4,
-                          }}
-                        >
-                          {t("drivers.inviteCreated")}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 24,
-                            fontWeight: 700,
-                            letterSpacing: "0.2em",
-                            color: "var(--c-text)",
-                          }}
-                        >
-                          {inviteSuccess}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 11,
-                            color: "var(--c-text-2)",
-                            marginTop: 4,
-                          }}
-                        >
-                          {t("drivers.inviteNumberOnly")}
-                        </div>
-                        <button
-                          className="db-cancel-assign-btn"
-                          style={{ marginTop: 8 }}
-                          onClick={() => setInviteSuccess("")}
-                        >
-                          {t("drivers.dismiss")}
-                        </button>
-                      </div>
-                    )}
                     {pendingInvites.length > 0 && (
                       <>
                         <div className="db-section-divider">
                           <span className="db-section-divider-title">
-                            {t("drivers.pendingInvites")}
+                            {t("drivers.invites")}
                           </span>
                           <span
                             className="db-section-divider-count"
@@ -5839,45 +5872,78 @@ export default function DashboardPage({
                             {pendingInvites.length}
                           </span>
                         </div>
-                        {pendingInvites.map((invite) => (
-                          <div key={invite.id} className="db-invite-card">
-                            <div className="db-invite-card-top">
-                              <div className="db-invite-name">
-                                {invite.name}
-                              </div>
-                              <span
-                                className="db-status-badge"
-                                style={{ "--dot": "var(--c-amber)" } as React.CSSProperties}
-                              >
-                                {t("drivers.pending")}
-                              </span>
-                            </div>
-                            <div className="db-invite-phone">
-                              {invite.phone}
-                            </div>
-                            <div className="db-invite-code-row">
-                              <span className="db-invite-code">
-                                {invite.code}
-                              </span>
-                              <div style={{ display: "flex", gap: 6 }}>
-                                <button
-                                  className="db-revoke-btn"
-                                  style={{ fontSize: 11 }}
-                                  onClick={() => navigator.clipboard.writeText(invite.code)}
-                                  title={t("discounts.copyCode")}
+                        {pendingInvites.map((invite) => {
+                          // Status is derived, never stored (design 10.2):
+                          // joined invites are not in this list.
+                          const msLeft = new Date(invite.expires_at).getTime() - Date.now();
+                          const expired = msLeft <= 0;
+                          const status = expired ? "expired" : invite.sent_at ? "sent" : "created";
+                          const daysLeft = Math.max(1, Math.ceil(msLeft / 86_400_000));
+                          const busy = inviteBusy === invite.id;
+                          const note = inviteNote?.id === invite.id ? inviteNote : null;
+                          return (
+                            <div key={invite.id} className="db-invite-card">
+                              <div className="db-invite-card-top">
+                                <div className="db-invite-name">
+                                  {invite.first_name && invite.last_name
+                                    ? `${invite.first_name} ${invite.last_name}`
+                                    : invite.name}
+                                </div>
+                                <span
+                                  className="db-status-badge"
+                                  style={{ "--dot": status === "expired" ? "var(--c-red)" : status === "sent" ? "var(--c-green)" : "var(--c-amber)" } as React.CSSProperties}
                                 >
-                                  {t("drivers.copy")}
-                                </button>
-                                <button
-                                  className="db-revoke-btn"
-                                  onClick={() => revokeInvite(invite.id)}
-                                >
-                                  {t("drivers.revoke")}
-                                </button>
+                                  {t(`drivers.inviteStatus.${status}`)}
+                                </span>
                               </div>
+                              <div className="db-invite-phone">
+                                {formatPhoneDisplay(invite.phone)}
+                                {" · "}
+                                {expired ? t("drivers.inviteExpired") : t("drivers.expiresInDays", { count: daysLeft })}
+                              </div>
+                              <div className="db-invite-code-row">
+                                <span
+                                  className="db-invite-code"
+                                  style={expired ? { color: "var(--c-text-3)", textDecoration: "line-through" } : undefined}
+                                >
+                                  {invite.code}
+                                </span>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  {!expired && (
+                                    <button
+                                      className="db-copy-btn"
+                                      onClick={() => navigator.clipboard.writeText(invite.code)}
+                                      title={t("discounts.copyCode")}
+                                    >
+                                      {t("drivers.copy")}
+                                    </button>
+                                  )}
+                                  <button
+                                    className="db-copy-btn"
+                                    disabled={busy}
+                                    onClick={() => textInvite(invite)}
+                                  >
+                                    {busy ? t("drivers.texting") : expired ? t("drivers.resend") : invite.sent_at ? t("drivers.textAgain") : t("drivers.textLink")}
+                                  </button>
+                                  <button
+                                    className="db-revoke-btn"
+                                    disabled={busy}
+                                    onClick={() => revokeInvite(invite.id)}
+                                  >
+                                    {t("drivers.revoke")}
+                                  </button>
+                                </div>
+                              </div>
+                              {note && (
+                                <div
+                                  style={{ fontSize: 11, marginTop: 6, color: note.ok ? "var(--c-green)" : "var(--c-red)" }}
+                                >
+                                  {note.text}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </>
                     )}
                     <div className="db-section-divider">
@@ -5969,6 +6035,11 @@ export default function DashboardPage({
                                 {(driver as any).vehicle_class_name ? ` · ${(driver as any).vehicle_class_name}` : ""}
                                 {driver.wheelchair_accessible ? " \u00B7 \u267F" : ""}
                               </div>
+                              {(driver as any).profile?.phone && (
+                                <div className="db-driver-sub">
+                                  {formatPhoneDisplay((driver as any).profile.phone)}
+                                </div>
+                              )}
                               {!isAccountActive ? (
                                 <div style={{ fontSize: 11, color: "var(--c-red)", marginTop: 3, fontWeight: 500 }}>
                                   {t("common.deactivated")}
@@ -6106,6 +6177,7 @@ export default function DashboardPage({
                   onDelete={() => deleteDriver(selectedDriver.id)}
                   isAdmin={isAdmin}
                   driverNumFormat={driverNumFormat}
+                  companyName={companyName}
                   onVehicleUpdated={(updates) => { setSelectedDriver((prev: any) => ({ ...prev, ...updates })); fetchDrivers(); }}
                   onOverlayChange={setDetailOverlayActive}
                   onViewTrail={() => openTrail(selectedDriver)}
