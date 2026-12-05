@@ -312,6 +312,23 @@
     "deactivatedHelp": "Contactez un administrateur de votre entreprise pour rétablir l'accès.",
     "takingLonger": "Cela prend plus de temps que d'habitude."
   },
+  "appLink": {
+    "title": "Le lien de votre application",
+    "sub": "Les passagers qui ouvrent ce lien ou balaient le code obtiennent l'application, configurée pour {{company}}.",
+    "loading": "Chargement…",
+    "loadError": "Impossible de charger votre lien. Réessayez.",
+    "noSlug": "Votre entreprise n'a pas encore de lien d'application. Contactez le soutien Vellon.",
+    "qrLabel": "Code QR du lien de votre application",
+    "copy": "Copier",
+    "copied": "Copié",
+    "downloadPng": "Télécharger le QR (PNG)",
+    "downloadSvg": "Télécharger le QR (SVG)",
+    "printPoster": "Imprimer une affiche",
+    "posterTitle": "Réservez une course avec {{company}}",
+    "posterSub": "Balayez avec l'appareil photo de votre téléphone pour obtenir l'application.",
+    "posterFoot": "Ou entrez ce lien dans votre navigateur.",
+    "yourCompany": "votre entreprise"
+  },
   "attention": {
     "empty": "Rien à traiter.",
     "everyDriverDeclinedRide": "Tous les chauffeurs ont refusé cette course",
@@ -842,7 +859,8 @@
     "settings": "Paramètres",
     "soon": "Bientôt",
     "lightMode": "Mode clair",
-    "darkMode": "Mode sombre"
+    "darkMode": "Mode sombre",
+    "appLink": "Lien de l'app"
   },
   "noShow": {
     "reportedNoArrival": "Signalé à {{filed}} (heure d'arrivée non enregistrée)",
