@@ -4,6 +4,8 @@ import { supabase } from "../lib/supabase";
 import { fmtDate } from "../i18n/format";
 import { paymentLabel } from "../lib/cardLabel";
 import { zonedDayISO } from "../lib/companyZone";
+import { formatRideRef } from "../lib/numbering";
+import { downloadCSV, esc, printHtml } from "../lib/exports";
 
 // A business account's monthly statements, as the TAXI COMPANY sees them
 // (mgcj-app .claude/notes/business-account-statements-design.md). The monthly
@@ -59,7 +61,13 @@ interface Line {
 }
 
 interface Detail {
-  statement: Row & { account_id: string; account_name: string; time_zone: string };
+  statement: Row & {
+    account_id: string; account_name: string; time_zone: string;
+    // The issuing company, frozen on the statement (what the business was sent).
+    company_name: string; company_address: string | null; company_phone: string | null; company_email: string | null;
+    hst_number: string | null; tax_label: string; payment_terms: string | null;
+    fares_cents: number; booking_fees_cents: number;
+  };
   lines: Line[];
   payments: { id: string; amount_cents: number; received_on: string; note: string | null;
     by_card?: boolean; card_brand?: string | null; card_last4?: string | null }[];
@@ -118,6 +126,144 @@ function useMoney() {
 // midnight is still that day, never through the company's zone.
 const dateOnly = (iso: string, opts: Intl.DateTimeFormatOptions) => fmtDate(`${iso}T00:00:00Z`, { ...opts, timeZone: "UTC" });
 const monthName = (iso: string) => dateOnly(iso, { month: "long", year: "numeric" });
+
+type T = (k: string, o?: Record<string, unknown>) => string;
+
+/** The rides of a statement by team, named teams first and "No team" last. */
+function byTeam(lines: Line[], t: T): [string, Line[]][] {
+  const m = new Map<string, Line[]>();
+  for (const l of [...lines.filter((x) => x.team_name), ...lines.filter((x) => !x.team_name)]) {
+    const k = l.team_name ?? t("accounts.noTeam");
+    m.set(k, [...(m.get(k) ?? []), l]);
+  }
+  return [...m];
+}
+
+// The statement as the document the business was sent (the portal's statement
+// page and the emailed PDF, send-account-statement/pdf.ts), printed to PDF.
+function printStatement(d: Detail, t: T, money: (c: number) => string) {
+  const s = d.statement;
+  const tz = s.time_zone;
+  const rates = [...new Set(d.lines.map((l) => l.tax_rate_percent).filter((r) => r != null).map(Number))].sort();
+  const taxed = !!s.hst_number && rates.length > 0;
+  const cardPaid = Number(s.card_paid_cents ?? 0);
+  const owing = Math.max(0, s.total_cents - s.paid_cents);
+  const groups = byTeam(d.lines, t);
+  const sum = (ls: Line[], k: "fare_cents" | "booking_fee_cents" | "total_cents") => ls.reduce((a, l) => a + Number(l[k]), 0);
+  const when = (iso: string) => fmtDate(iso, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz });
+  const status = s.status === "owing" || s.status === "part_paid"
+    ? `${t(statusKey(s))} · ${money(owing)}`
+    : t(statusKey(s));
+  const charge = chargeLine(s, t, fmtDate);
+  const card = (l: Line) =>
+    l.kind === "card"
+      ? `<span class="chip">${esc(l.card_last4 ? t("accounts.stCardMark", { last4: l.card_last4 }) : t("accounts.stCardMarkNoDigits"))}${(l.refunded_cents ?? 0) > 0 ? " *" : ""}</span> `
+      : "";
+  const html = `
+    ${s.status === "void" ? `<div class="void">${esc(t("accounts.voidedNote", { date: fmtDate(s.voided_at ?? s.issued_at, { month: "short", day: "numeric" }), reason: s.void_reason ?? "" }))}</div>` : ""}
+    <header class="head">
+      <div>
+        <div class="co">${esc(s.company_name)}</div>
+        <div class="hint">${esc([s.company_address, s.company_phone, s.company_email].filter(Boolean).join(" · "))}</div>
+        ${taxed ? `<div class="hint">${esc(t("accounts.stDoc.taxReg", { label: s.tax_label, number: s.hst_number }))}</div>` : ""}
+      </div>
+      <div style="text-align:right">
+        <div class="k">${esc(t("accounts.stDoc.statement"))}</div>
+        <div class="no">${esc(s.number)}</div>
+        <div class="hint">${esc(t("accounts.stDoc.ridesIn", { month: monthName(s.month) }))}</div>
+      </div>
+    </header>
+    <div class="meta">
+      <div><div class="k">${esc(t("accounts.stDoc.account"))}</div><b>${esc(s.account_name)}</b></div>
+      <div><div class="k">${esc(t("accounts.stDoc.issued"))}</div><b>${esc(fmtDate(s.issued_at, { dateStyle: "long", timeZone: tz }))}</b></div>
+      <div><div class="k">${esc(t("accounts.colTotal"))}</div><b>${esc(money(s.total_cents))}</b>
+        <div class="hint">${esc(t("accounts.stDoc.rideCount", { count: s.ride_count }))}</div>
+        ${cardPaid > 0 ? `<div class="hint"><b>${esc(t("accounts.stPaidByCard"))} ${esc(money(cardPaid))} · ${esc(t("accounts.stToPay"))} ${esc(money(s.total_cents - cardPaid))}</b></div>` : ""}
+        ${charge ? `<div class="hint"><b>${esc(charge)}</b></div>` : ""}
+      </div>
+      <div><div class="k">${esc(t("accounts.stDoc.terms"))}</div><b>${esc(s.payment_terms ?? "—")}</b></div>
+      <div><div class="k">${esc(t("common.status"))}</div><b>${esc(status)}</b></div>
+    </div>
+    ${taxed ? `<p class="hint" style="margin-bottom:14px">${esc(t("accounts.stDoc.taxNote", { label: s.tax_label, rates: rates.map((r) => `${r}%`).join(" / ") }))}</p>` : ""}
+    <div class="k">${esc(t("accounts.stDoc.byTeam"))}</div>
+    <table>
+      <thead><tr><th>${esc(t("accounts.colTeam"))}</th><th class="n">${esc(t("accounts.stRides"))}</th><th class="n">${esc(t("accounts.stDoc.fares"))}</th><th class="n">${esc(t("accounts.stDoc.fees"))}</th><th class="n">${esc(t("accounts.colTotal"))}</th></tr></thead>
+      <tbody>
+        ${groups.map(([name, ls]) => `<tr><td>${esc(name)}</td><td class="n">${ls.length}</td><td class="n">${esc(money(sum(ls, "fare_cents")))}</td><td class="n">${esc(money(sum(ls, "booking_fee_cents")))}</td><td class="n">${esc(money(sum(ls, "total_cents")))}</td></tr>`).join("")}
+        <tr class="tot"><td>${esc(t("accounts.colTotal"))}</td><td class="n">${s.ride_count}</td><td class="n">${esc(money(s.fares_cents))}</td><td class="n">${esc(money(s.booking_fees_cents))}</td><td class="n">${esc(money(s.total_cents))}</td></tr>
+        ${cardPaid > 0 ? `<tr><td colspan="4">${esc(t("accounts.stPaidByCard"))}</td><td class="n">${esc(money(-cardPaid))}</td></tr><tr class="tot"><td colspan="4">${esc(t("accounts.stToPay"))}</td><td class="n">${esc(money(s.total_cents - cardPaid))}</td></tr>` : ""}
+      </tbody>
+    </table>
+    ${groups.map(([name, ls]) => `
+      <h2>${esc(t("accounts.stDoc.group", { team: name, count: ls.length }))}</h2>
+      <table>
+        <thead><tr><th>${esc(t("accounts.colPickup"))}</th><th>${esc(t("accounts.colRider"))}</th><th>${esc(t("accounts.rides.colFrom"))}</th><th>${esc(t("accounts.rides.colTo"))}</th><th class="n">${esc(t("accounts.stDoc.fare"))}</th><th class="n">${esc(t("accounts.stDoc.fee"))}</th><th class="n">${esc(t("accounts.colTotal"))}</th></tr></thead>
+        <tbody>
+          ${ls.map((l) => `<tr>
+            <td style="white-space:nowrap">${esc(when(l.pickup_at))}${l.ride_month !== s.month ? ` <span class="chip">${esc(dateOnly(l.ride_month, { month: "short" }))}</span>` : ""}</td>
+            <td>${esc(l.rider_name)}</td>
+            <td class="m">${esc(l.pickup_address)}</td><td class="m">${esc(l.dropoff_address)}</td>
+            <td class="n">${esc(money(l.fare_cents))}</td><td class="n">${esc(money(l.booking_fee_cents))}</td>
+            <td class="n">${card(l)}${esc(money(l.total_cents))}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>`).join("")}
+    ${d.payments.length ? `
+      <h2>${esc(t("accounts.stPayments"))}</h2>
+      ${d.payments.map((p) => `<div class="kv"><span>${esc(dateOnly(p.received_on, { dateStyle: "long" }))}${p.note ? ` · ${esc(p.note)}` : ""}${p.by_card ? ` · ${esc(t("accounts.stChargedTo", { card: cardName(p.card_brand, p.card_last4, t) }))}` : ""}</span><b>${esc(money(p.amount_cents))}</b></div>`).join("")}` : ""}
+    <footer class="foot">
+      <span>
+        ${d.lines.some((l) => l.ride_month !== s.month) ? `${esc(t("accounts.lateMonth"))} ` : ""}
+        ${d.lines.some((l) => (l.refunded_cents ?? 0) > 0) ? `${esc(t("accounts.stRefundedNote"))} ` : ""}
+        ${esc(t("accounts.stDoc.localTime", { company: s.company_name }))}
+      </span>
+      <span>${esc(t("accounts.stDoc.preparedBy", { company: s.company_name }))}</span>
+    </footer>`;
+  // i18n-ok — a stylesheet.
+  printHtml(s.number, html, `
+    body { padding: 32px; }
+    .head { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 16px; border-bottom: 1px solid #e5e7eb; margin-bottom: 16px; }
+    .co { font-size: 20px; font-weight: 700; }
+    .no { font-size: 18px; font-weight: 700; }
+    .k { font-size: 10px; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 3px; }
+    .hint { font-size: 11px; color: #555; margin-top: 2px; }
+    .meta { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 18px; }
+    h2 { font-size: 13px; font-weight: 600; margin: 22px 0 4px; }
+    .n { text-align: right; white-space: nowrap; }
+    .m { color: #555; font-size: 12px; }
+    .tot td { font-weight: 700; border-top: 1px solid #d1d5db; }
+    .chip { font-size: 10px; font-weight: 600; color: #555; border: 1px solid #d1d5db; border-radius: 4px; padding: 0 4px; }
+    .kv { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f3f4f6; }
+    .void { border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 12px; margin-bottom: 16px; color: #555; }
+    .foot { display: flex; justify-content: space-between; gap: 24px; margin-top: 28px; padding-top: 10px; border-top: 1px solid #e5e7eb; font-size: 10px; color: #6b7280; }
+    @page { size: letter landscape; margin: 0; }
+    @media print { body { padding: 36px 44px; } }
+  `);
+}
+
+function statementCsv(d: Detail, t: T) {
+  const s = d.statement;
+  downloadCSV(
+    `${s.number}.csv`,
+    [
+      t("accounts.stDoc.statement"), t("accounts.rides.colRide"), t("accounts.colPickup"), t("accounts.stDoc.month"),
+      t("accounts.colRider"), t("accounts.colTeam"), t("accounts.rides.colFrom"), t("accounts.rides.colTo"),
+      t("accounts.stDoc.fare"), t("accounts.stDoc.fees"), t("accounts.colTotal"), t("accounts.stDoc.taxRate"),
+      t("accounts.stDoc.paidBy"), t("accounts.stDoc.refunded"),
+    ],
+    d.lines.map((l) => [
+      s.number, formatRideRef(l.ride_ref),
+      fmtDate(l.pickup_at, { dateStyle: "medium", timeStyle: "short", timeZone: s.time_zone }),
+      l.ride_month.slice(0, 7), l.rider_name, l.team_name ?? "", l.pickup_address ?? "", l.dropoff_address ?? "",
+      (l.fare_cents / 100).toFixed(2), (l.booking_fee_cents / 100).toFixed(2), (l.total_cents / 100).toFixed(2),
+      l.tax_rate_percent == null ? "" : `${Number(l.tax_rate_percent)}%`,
+      l.kind === "card"
+        ? (l.card_last4 ? t("accounts.stCardMark", { last4: l.card_last4 }) : t("accounts.stCardMarkNoDigits"))
+        : t("accounts.stDoc.statement"),
+      (l.refunded_cents ?? 0) > 0 ? ((l.refunded_cents ?? 0) / 100).toFixed(2) : "",
+    ]),
+  );
+}
 
 export default function AccountStatements({
   accountId,
@@ -446,6 +592,10 @@ function StatementDialog({
                   {(s.status === "owing" || s.status === "part_paid") && ` · ${money(s.total_cents - s.paid_cents)}`}
                 </div>
               </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+              <button className="ac-btn" onClick={() => printStatement(d, t, money)}>{t("accounts.stDoc.downloadPdf")}</button>
+              <button className="ac-btn" onClick={() => statementCsv(d, t)}>{t("accounts.stDoc.downloadCsv")}</button>
             </div>
             {chargeLine(s, t, fmtDate) && (
               <div className="ac-small" style={{ marginTop: 6, color: chargeDeclined(s) ? "var(--c-red-text)" : undefined }}>

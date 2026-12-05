@@ -10,6 +10,7 @@ import { useTheme } from "../theme/ThemeContext";
 import type { Ride } from "../types";
 import { supabase } from "../lib/supabase";
 import { logDispatchEvent } from "../lib/logDispatchEvent";
+import { downloadCSV, esc, printReport } from "../lib/exports";
 import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 import { fmtDate, fmtDateTime, fmtMonthYear, fmtTime, monthShort, weekdayShort } from "../i18n/format";
@@ -48,8 +49,6 @@ const refundReasonLabel = (reason: string) =>
 const cancelReasonLabel = (reason: string) =>
   CANCEL_REASON_KEYS[reason] ? i18next.t(CANCEL_REASON_KEYS[reason]) : reason;
 
-const esc = (s: string | null | undefined) =>
-  (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ── Types ─────────────────────────────────────────────────────────────
 interface DayRevenue {
@@ -97,6 +96,11 @@ interface DayStat {
 // rendered nothing — until someone remembered to add it in both the interface
 // and the map below. arrived_at/no_show_at were the ones that caught it. The
 // three fields here are genuinely derived (joined lookups, not row columns).
+// "account · Valley Regional" for a ride billed to a business account: the
+// name frozen on the ride at booking (mgcj-app 20261114050000).
+const paymentWithAccount = (r: { payment_method: string | null; account_name?: string | null }) =>
+  r.payment_method === "account" && r.account_name ? `${r.payment_method} · ${r.account_name}` : (r.payment_method ?? "");
+
 interface RideRow extends Ride {
   passenger_name: string;
   driver_name: string;
@@ -713,66 +717,6 @@ const approvalBlock = () => `
       </div>
     </div>
   </div>`;
-
-function printReport(title: string, html: string, companyLabel = "M&G C&J") {
-  const win = window.open("", "_blank");
-  if (!win) return;
-  win.document.write(`<!DOCTYPE html><html><head>
-    <title>${title}</title>
-    <style>
-      * { box-sizing: border-box; margin: 0; padding: 0; }
-      body { font-family: -apple-system, system-ui, sans-serif; color: #111; padding: 40px; font-size: 13px; }
-      h1 { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
-      .sub { color: #666; font-size: 12px; margin-bottom: 28px; }
-      .kpi-row { display: flex; gap: 16px; margin-bottom: 28px; flex-wrap: wrap; }
-      .kpi { border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px 18px; min-width: 120px; }
-      .kpi-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; margin-bottom: 4px; }
-      .kpi-value { font-size: 22px; font-weight: 700; }
-      table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-      th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
-      td { font-size: 13px; padding: 9px 10px; border-bottom: 1px solid #f3f4f6; vertical-align: top; }
-      tr:last-child td { border-bottom: none; }
-      .section-title { font-size: 14px; font-weight: 600; margin: 24px 0 12px; color: #111; }
-      .footer { margin-top: 40px; font-size: 11px; color: #9ca3af; border-top: 1px solid #f3f4f6; padding-top: 12px; }
-      .month-section + .month-section { break-before: page; padding-top: 48px; }
-      .month-heading-row { font-size: 14px; font-weight: 600; color: #111; margin-bottom: 10px; }
-      thead { display: table-header-group; }
-      tfoot { display: table-footer-group; }
-      .pg-spacer td, .pg-spacer-sm td, .pg-spacer-foot td { border: none !important; padding: 0 !important; height: 0; }
-      @page { margin: 0; }
-      @media print {
-        body { padding: 48px 56px; }
-        .pg-spacer td, .pg-spacer-foot td { height: 48px; }
-        .pg-spacer-sm td { height: 36px; }
-      }
-    </style>
-  </head><body>${html}<div class="footer">${esc(
-    i18next.t("analytics.printFooter", {
-      company: companyLabel,
-      when: fmtDateTime(new Date()),
-    }),
-  )}</div></body></html>`);
-  win.document.close();
-  setTimeout(() => {
-    win.print();
-  }, 400);
-}
-
-function downloadCSV(filename: string, headers: string[], rows: string[][]) {
-  const escape = (v: string | null | undefined) => {
-    const s = v ?? '';
-    const safe = /^[=+\-@\t]/.test(s) ? `\t${s}` : s;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
-  const csv = [headers, ...rows].map((r) => r.map(escape).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 // ── Date helpers ──────────────────────────────────────────────────────
 // Months and days on the COMPANY's clock (lib/companyZone.ts), never the
@@ -2402,7 +2346,7 @@ export default function AnalyticsPage({
         <td style="font-size:11px">${esc(r.dropoff_address)}</td>
         <td>${r.fare_final ? `$${r.fare_final.toFixed(2)}` : r.fare_estimate ? `$${r.fare_estimate.toFixed(2)}` : "—"}</td>
         <td>${rideStatusLabel(r.status)}</td>
-        <td>${esc(r.payment_method)}</td>
+        <td>${esc(paymentWithAccount(r))}</td>
         <td style="font-family:monospace;font-size:11px">${esc(r.receipt_number) || "—"}</td>
       </tr>`,
       )
@@ -2449,7 +2393,7 @@ export default function AnalyticsPage({
           <td style="font-size:11px">${esc(r.dropoff_address)}</td>
           <td>${r.fare_final ? `$${r.fare_final.toFixed(2)}` : r.fare_estimate ? `$${r.fare_estimate.toFixed(2)}` : "—"}</td>
           <td>${rideStatusLabel(r.status)}</td>
-          <td>${esc(r.payment_method)}</td>
+          <td>${esc(paymentWithAccount(r))}</td>
           <td style="font-family:monospace;font-size:11px">${esc(r.receipt_number) || "—"}</td>
         </tr>`,
           )
@@ -2514,7 +2458,7 @@ export default function AnalyticsPage({
             ? `$${r.fare_estimate.toFixed(2)}`
             : "",
         rideStatusLabel(r.status),
-        r.payment_method,
+        paymentWithAccount(r),
         r.receipt_number ?? "",
       ]),
     );
@@ -3956,11 +3900,11 @@ export default function AnalyticsPage({
                                           {rideStatusLabel(r.status)}
                                         </span>
                                       </td>
-                                      <td
-                                        className="an-td"
-                                        style={{ textTransform: "capitalize" }}
-                                      >
-                                        {r.payment_method}
+                                      <td className="an-td">
+                                        <span style={{ textTransform: "capitalize" }}>{r.payment_method}</span>
+                                        {r.payment_method === "account" && r.account_name && (
+                                          <span style={{ color: "var(--c-text-2)" }}> · {r.account_name}</span>
+                                        )}
                                       </td>
                                       <td className="an-td">
                                         {r.receipt_number ? (

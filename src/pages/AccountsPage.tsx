@@ -6,6 +6,7 @@ import { zonedMonthKey } from "../lib/companyZone";
 import PhoneInput, { usePhoneField } from "../components/PhoneInput";
 import { formatPhoneDisplay } from "../lib/phone";
 import AccountStatements from "../components/AccountStatements";
+import AccountRides from "../components/AccountRides";
 import AccountApplication, { ApplicationLinkCard, type Application, type ApplicationSettings } from "../components/AccountApplication";
 
 // Business accounts, as the TAXI COMPANY sees them (mgcj-app
@@ -96,6 +97,25 @@ interface Props {
   onPendingApplications?: (count: number) => void;
 }
 
+// The selected account's tabs (Victor, 2026-12-05): Overview shows, the
+// others change. Picking another account goes back to Overview.
+const TABS = ["overview", "rides", "people", "billing", "statements", "managers"] as const;
+type Tab = (typeof TABS)[number];
+
+/** ba_account_usage: this month's running total and the limits in force. */
+interface Usage {
+  month: string;
+  used_cents: number;
+  monthly_limit_cents: number | null;
+  ride_limit_cents: number | null;
+}
+
+/** What the list's red or amber dot is about, in words, for the Overview strip. */
+interface AccountAlert {
+  red: boolean;
+  text: string;
+}
+
 const STATUS_DOT: Record<Member["status"], string> = {
   active: "var(--c-green)",
   requested: "var(--c-amber)",
@@ -145,6 +165,12 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
   const [appSettings, setAppSettings] = useState<ApplicationSettings | null>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [cardsActive, setCardsActive] = useState(false);
+  const [tab, setTab] = useState<Tab>("overview");
+  // Keyed by account, so another account's month never shows while this one loads.
+  const [usageOf, setUsageOf] = useState<{ id: string; usage: Usage } | null>(null);
+  const [usageVersion, setUsageVersion] = useState(0);
+  const [upcomingOf, setUpcomingOf] = useState<{ id: string; count: number } | null>(null);
+  const [companyName, setCompanyName] = useState("");
 
   // ── account list
   useEffect(() => {
@@ -162,7 +188,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
       supabase.rpc("ba_list_applications"),
       supabase.rpc("ba_application_settings"),
       // Card billing needs the company's own Stripe account to take cards.
-      supabase.from("companies").select("stripe_direct_card_status").eq("id", companyId).maybeSingle(),
+      supabase.from("companies").select("name, stripe_direct_card_status").eq("id", companyId).maybeSingle(),
     ]).then(([a, m, b, ap, st, co]) => {
       if (!alive) return;
       if (a.error) {
@@ -171,6 +197,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
       }
       const list = (a.data ?? []) as Account[];
       setCardsActive(co.data?.stripe_direct_card_status === "active");
+      setCompanyName(co.data?.name ?? "");
       const counts: Record<string, number> = {};
       for (const r of (m.data ?? []) as { account_id: string }[]) {
         counts[r.account_id] = (counts[r.account_id] ?? 0) + 1;
@@ -216,7 +243,48 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
     };
   }, [visible, selectedId, detailVersion, t]);
 
+  // ── this month's usage: the Overview, Billing and Statements tabs share it
+  useEffect(() => {
+    if (!visible || !selectedId) return;
+    let alive = true;
+    supabase.rpc("ba_account_usage", { p_account: selectedId }).then(({ data }) => {
+      if (alive && data?.ok) setUsageOf({ id: selectedId, usage: data as Usage });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [visible, selectedId, usageVersion]);
+
+  // ── how many of its rides are still to come, for the Overview
+  useEffect(() => {
+    if (!visible || !selectedId) return;
+    let alive = true;
+    supabase
+      .from("rides")
+      .select("id", { count: "exact", head: true })
+      .eq("business_account_id", selectedId)
+      .eq("payment_method", "account")
+      .not("status", "in", "(completed,cancelled)")
+      .then(({ count, error: e }) => {
+        if (alive && !e) setUpcomingOf({ id: selectedId, count: count ?? 0 });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [visible, selectedId, detailVersion]);
+
   const account = accounts?.find((a) => a.id === selectedId) ?? null;
+  const usage = usageOf && usageOf.id === selectedId ? usageOf.usage : null;
+  const upcoming = upcomingOf && upcomingOf.id === selectedId ? upcomingOf.count : null;
+  // The same conditions as the list's dot, worst first. Owing money is not an
+  // alert (the Owing tile shows it); a suspended account says so in the header.
+  const alert: AccountAlert | null = !account || account.status !== "active" ? null
+    : cardDeclined(account) ? { red: true, text: t("accounts.cardDeclinedSub", { count: activeCounts[account.id] ?? 0 }) }
+    : cardExpired(account) ? { red: true, text: t("accounts.cardExpiredSub", { count: activeCounts[account.id] ?? 0 }) }
+    : !account.billing_mode ? { red: false, text: isAdmin ? t("accounts.noBillingAdmin") : t("accounts.noBillingDispatcher") }
+    : usesCard(account.billing_mode) && !account.card_payment_method_id ? { red: false, text: t("accounts.cardWaiting") }
+    : cardExpiring(account) ? { red: false, text: t("accounts.cardExpiringSub") }
+    : null;
   const pendingApps = applications.filter((a) => a.status === "pending");
   const selectedApp = applications.find((a) => a.id === selectedAppId) ?? null;
   const teamName = (id: string | null) => teams.find((x) => x.id === id)?.name ?? "—";
@@ -339,9 +407,25 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
         .ac-new { margin: 12px 16px 0; padding: 8px 12px; border: 1px dashed var(--c-border-strong); border-radius: 8px; background: none; font-size: 12px; font-weight: 600; color: var(--c-brand); cursor: pointer; font-family: system-ui, sans-serif; }
         .ac-new-form { display: flex; flex-direction: column; gap: 6px; margin: 12px 16px 0; }
         .ac-content { flex: 1; overflow-y: auto; padding: 24px 32px; background: var(--c-bg); }
-        .ac-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
+        .ac-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; margin-bottom: 18px; }
         .ac-title { font-size: 20px; font-weight: 700; color: var(--c-text); }
         .ac-sub { font-size: 13px; color: var(--c-text-2); margin-top: 4px; }
+        .ac-head .ac-seg button { padding: 7px 12px; }
+        .ac-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--c-border); margin: 0 0 20px; }
+        .ac-tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 10px 2px; margin: 0 22px -1px 0; font-size: 13px; font-weight: 600; color: var(--c-text-2); cursor: pointer; font-family: system-ui, sans-serif; display: inline-flex; align-items: center; gap: 6px; }
+        .ac-tab:hover { color: var(--c-text); }
+        .ac-tab.on { color: var(--c-brand); border-bottom-color: var(--c-brand); }
+        .ac-tab-count { font-size: 11px; font-weight: 500; color: var(--c-text-2); }
+        .ac-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+        .ac-tile { background: var(--c-surface); border: 1px solid var(--c-border-subtle); border-radius: 12px; padding: 16px 18px; text-align: left; cursor: pointer; font-family: system-ui, sans-serif; color: var(--c-text); display: flex; flex-direction: column; gap: 6px; }
+        .ac-tile:hover { border-color: var(--c-border-strong); }
+        .ac-tile-label { font-size: 11px; font-weight: 600; color: var(--c-text-2); text-transform: uppercase; letter-spacing: 0.07em; }
+        .ac-tile-big { font-size: 22px; font-weight: 700; }
+        .ac-tile-mid { font-size: 15px; font-weight: 600; }
+        .ac-tile-of { font-size: 13px; font-weight: 500; color: var(--c-text-2); }
+        .ac-tile-go { font-size: 12px; font-weight: 600; color: var(--c-brand); margin-top: auto; padding-top: 4px; }
+        .ac-alert { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 16px; margin-bottom: 16px; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 12px; text-align: left; cursor: pointer; font-family: system-ui, sans-serif; font-size: 13px; color: var(--c-text); }
+        .ac-alert:hover { border-color: var(--c-border-strong); }
         .ac-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px 20px; align-items: start; }
         .ac-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
         .ac-card { background: var(--c-surface); border: 1px solid var(--c-border-subtle); border-radius: 12px; padding: 16px 18px; }
@@ -438,6 +522,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
             className={`ac-acct${a.id === selectedId && !selectedApp ? " on" : ""}`}
             onClick={() => {
               setSelectedAppId(null);
+              if (a.id !== selectedId) setTab("overview");
               setSelectedId(a.id);
               setRenaming(null);
               setManagerEmail(null);
@@ -527,7 +612,10 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
             onSettings={() => setListVersion((v) => v + 1)}
             onDecided={(accountId) => {
               setSelectedAppId(null);
-              if (accountId) setSelectedId(accountId);
+              if (accountId) {
+                setSelectedId(accountId);
+                setTab("overview");
+              }
               setListVersion((v) => v + 1);
             }}
           />
@@ -566,16 +654,75 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                   <div className="ac-small" style={{ marginTop: 6 }}>{t("accounts.renameEverywhere")}</div>
                 )}
                 <div className="ac-sub">{t("accounts.created", { date: fmtDate(account.created_at) })}</div>
+                {account.status === "suspended" && (
+                  <div className="ac-small" style={{ marginTop: 6, color: "var(--c-red)" }}>{t("accounts.suspendNote")}</div>
+                )}
               </div>
-              {isAdmin && renaming === null && (
-                <button className="ac-btn" onClick={() => setRenaming(account.name)}>
-                  {t("accounts.rename")}
-                </button>
+              {renaming === null && (
+                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                  <div className="ac-seg" role="group" aria-label={t("accounts.statusTitle")}>
+                    <button
+                      className={account.status === "active" ? "on" : ""}
+                      disabled={!isAdmin}
+                      onClick={() => setStatus("active")}
+                    >
+                      {t("accounts.active")}
+                    </button>
+                    <button
+                      className={account.status === "suspended" ? "on" : ""}
+                      disabled={!isAdmin}
+                      onClick={() => setStatus("suspended")}
+                    >
+                      {t("accounts.suspended")}
+                    </button>
+                  </div>
+                  {isAdmin && (
+                    <button className="ac-btn" onClick={() => setRenaming(account.name)}>
+                      {t("accounts.rename")}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
-            <div className="ac-grid">
-              <div className="ac-col">
+            <div className="ac-tabs" role="tablist" aria-label={account.name}>
+              {TABS.map((k) => (
+                <button
+                  key={k}
+                  role="tab"
+                  aria-selected={tab === k}
+                  className={`ac-tab${tab === k ? " on" : ""}`}
+                  onClick={() => setTab(k)}
+                >
+                  {t(`accounts.tab.${k}`)}
+                  {k === "people" && members && <span className="ac-tab-count">{members.filter((m) => m.status === "active").length}</span>}
+                  {k === "managers" && <span className="ac-tab-count">{managers.length}</span>}
+                  {k === "billing" && alert && (
+                    <span className="ac-dot" style={{ background: alert.red ? "var(--c-red)" : "var(--c-amber)" }} aria-label={t("accounts.needsAttention")} />
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {tab === "overview" && (
+              <AccountOverview
+                account={account}
+                alert={alert}
+                usage={usage}
+                upcoming={upcoming}
+                owingCents={owingCents[account.id] ?? 0}
+                members={members}
+                managers={managers}
+                onOpen={setTab}
+              />
+            )}
+
+            {tab === "rides" && (
+              <AccountRides key={account.id} accountId={account.id} accountName={account.name} companyName={companyName} />
+            )}
+
+            {tab === "people" && (
+              <div style={{ maxWidth: 820 }}>
                 <div className="ac-card">
                   <div className="ac-card-label">
                     <span>{t("accounts.people")}</span>
@@ -635,8 +782,42 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                   <div className="ac-small" style={{ marginTop: 10 }}>{t("accounts.peopleNote")}</div>
                 </div>
               </div>
+            )}
 
-              <div className="ac-col">
+            {tab === "billing" && (
+              <BillingCard
+                key={account.id}
+                account={account}
+                isAdmin={isAdmin}
+                cardsActive={cardsActive}
+                usage={usage}
+                onSaved={() => {
+                  setListVersion((v) => v + 1);
+                  setUsageVersion((v) => v + 1);
+                }}
+              />
+            )}
+
+            {tab === "statements" && (
+              <div style={{ maxWidth: 820 }}>
+                {account.billing_mode ? (
+                  <AccountStatements
+                    key={account.id}
+                    accountId={account.id}
+                    isAdmin={isAdmin}
+                    usage={usage}
+                    onChanged={() => setListVersion((v) => v + 1)}
+                  />
+                ) : (
+                  <div className="ac-card">
+                    <div className="ac-small">{isAdmin ? t("accounts.noBillingAdmin") : t("accounts.noBillingDispatcher")}</div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === "managers" && (
+              <div style={{ maxWidth: 640 }}>
                 <div className="ac-card">
                   <div className="ac-card-label">
                     <span>{t("accounts.managers")}</span>
@@ -719,39 +900,8 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                   )}
                   <div className="ac-small" style={{ marginTop: 10 }}>{t("accounts.managersNote")}</div>
                 </div>
-
-                <div className="ac-card">
-                  <div className="ac-card-label">
-                    <span>{t("accounts.statusTitle")}</span>
-                  </div>
-                  <div className="ac-seg">
-                    <button
-                      className={account.status === "active" ? "on" : ""}
-                      disabled={!isAdmin}
-                      onClick={() => setStatus("active")}
-                    >
-                      {t("accounts.active")}
-                    </button>
-                    <button
-                      className={account.status === "suspended" ? "on" : ""}
-                      disabled={!isAdmin}
-                      onClick={() => setStatus("suspended")}
-                    >
-                      {t("accounts.suspended")}
-                    </button>
-                  </div>
-                  <div className="ac-small" style={{ marginTop: 8 }}>{t("accounts.suspendNote")}</div>
-                </div>
-
-                <BillingCard
-                  key={account.id}
-                  account={account}
-                  isAdmin={isAdmin}
-                  cardsActive={cardsActive}
-                  onSaved={() => setListVersion((v) => v + 1)}
-                />
               </div>
-            </div>
+            )}
           </>
         )}
       </div>
@@ -765,6 +915,156 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
           onAdded={() => setDetailVersion((v) => v + 1)}
         />
       )}
+    </div>
+  );
+}
+
+// Overview tab: what the account looks like right now, nothing editable. Each
+// tile opens the tab where it can be changed.
+function AccountOverview({
+  account,
+  alert,
+  usage,
+  upcoming,
+  owingCents,
+  members,
+  managers,
+  onOpen,
+}: {
+  account: Account;
+  alert: AccountAlert | null;
+  usage: Usage | null;
+  upcoming: number | null;
+  owingCents: number;
+  members: Member[] | null;
+  managers: Manager[];
+  onOpen: (tab: Tab) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const money = (cents: number) =>
+    new Intl.NumberFormat(i18n.language, { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" }).format(cents / 100);
+  // account_month is a calendar date: format it as one, never through a zone.
+  const monthName = usage
+    ? new Intl.DateTimeFormat(i18n.language, { month: "long", timeZone: "UTC" }).format(new Date(`${usage.month}T00:00:00Z`))
+    : "";
+  const count = (st: Member["status"]) => (members ?? []).filter((m) => m.status === st).length;
+  const usedPct =
+    usage?.monthly_limit_cents ? Math.min(100, (usage.used_cents / usage.monthly_limit_cents) * 100) : 0;
+  const lastIn = managers
+    .filter((m) => m.last_sign_in_at)
+    .sort((a, b) => (b.last_sign_in_at ?? "").localeCompare(a.last_sign_in_at ?? ""))[0];
+  const neverIn = managers.filter((m) => !m.last_sign_in_at).length;
+  const go = (k: Tab) => <span className="ac-tile-go">{t(`accounts.tab.${k}`)} →</span>;
+  const exp = account.card_exp_month && account.card_exp_year
+    ? t("accounts.cardExpires", { date: `${String(account.card_exp_month).padStart(2, "0")}/${String(account.card_exp_year).slice(-2)}` })
+    : "";
+
+  return (
+    <div style={{ maxWidth: 1040 }}>
+      {alert && (
+        <button className="ac-alert" style={{ borderColor: alert.red ? "var(--c-red)" : "var(--c-amber)" }} onClick={() => onOpen("billing")}>
+          <span className="ac-dot" style={{ background: alert.red ? "var(--c-red)" : "var(--c-amber)" }} />
+          <span style={{ flex: 1 }}>{alert.text}</span>
+          {go("billing")}
+        </button>
+      )}
+      <div className="ac-tiles">
+        <button className="ac-tile" onClick={() => onOpen("billing")}>
+          <span className="ac-tile-label">{usage ? t("accounts.thisMonth", { month: monthName }) : t("accounts.bookedSoFar")}</span>
+          <span className="ac-tile-big">
+            {usage ? money(usage.used_cents) : "—"}
+            {usage?.monthly_limit_cents != null && (
+              <span className="ac-tile-of"> {t("accounts.ovOf", { amount: money(usage.monthly_limit_cents) })}</span>
+            )}
+          </span>
+          {usage?.monthly_limit_cents != null && (
+            <span className="ac-bar" aria-hidden="true" style={{ display: "block", margin: "2px 0" }}>
+              <span style={{ display: "block", height: 8, width: `${usedPct}%`, background: "var(--c-brand)" }} />
+            </span>
+          )}
+          {usage && (
+            <span className="ac-small">
+              {usage.monthly_limit_cents != null
+                ? t("accounts.limitMonthly", { amount: money(usage.monthly_limit_cents) })
+                : t("accounts.noMonthlyLimit")}
+              {usage.ride_limit_cents != null && ` ${t("accounts.limitRide", { amount: money(usage.ride_limit_cents) })}`}
+            </span>
+          )}
+          {go("billing")}
+        </button>
+
+        <button className="ac-tile" onClick={() => onOpen("rides")}>
+          <span className="ac-tile-label">{t("accounts.rides.upcoming")}</span>
+          <span className="ac-tile-big">{upcoming ?? "—"}</span>
+          <span className="ac-small">{t("accounts.ovUpcomingNote")}</span>
+          {go("rides")}
+        </button>
+
+        <button className="ac-tile" onClick={() => onOpen("statements")}>
+          <span className="ac-tile-label">{t("accounts.owing")}</span>
+          <span className="ac-tile-big" style={owingCents > 0 ? { color: "var(--c-amber-text)" } : undefined}>{money(owingCents)}</span>
+          <span className="ac-small">{owingCents > 0 ? t("accounts.ovOwingNote") : t("accounts.ovNothingOwing")}</span>
+          {go("statements")}
+        </button>
+
+        <button className="ac-tile" onClick={() => onOpen("people")}>
+          <span className="ac-tile-label">{t("accounts.tab.people")}</span>
+          <span className="ac-tile-big">
+            {members ? count("active") : "—"} <span className="ac-tile-of">{t("accounts.ovActive")}</span>
+          </span>
+          {members && (count("invited") > 0 || count("requested") > 0) && (
+            <span className="ac-small" style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              {count("invited") > 0 && (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span className="ac-dot" style={{ background: STATUS_DOT.invited }} />
+                  {t("accounts.ovInvited", { count: count("invited") })}
+                </span>
+              )}
+              {count("requested") > 0 && (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span className="ac-dot" style={{ background: STATUS_DOT.requested }} />
+                  {t("accounts.ovRequested", { count: count("requested") })}
+                </span>
+              )}
+            </span>
+          )}
+          {go("people")}
+        </button>
+
+        <button className="ac-tile" onClick={() => onOpen("billing")}>
+          <span className="ac-tile-label">{t("accounts.tab.billing")}</span>
+          <span className="ac-tile-mid">
+            {account.billing_mode === "card" ? t("accounts.billingCard")
+              : account.billing_mode === "card_monthly" ? t("accounts.billingCardMonthly")
+              : account.billing_mode === "invoice" ? t("accounts.billingInvoice")
+              : t("accounts.ovNoBilling")}
+          </span>
+          {usesCard(account.billing_mode) ? (
+            <span className="ac-small">
+              {account.card_payment_method_id ? [t("accounts.ovCardOnFile"), exp].filter(Boolean).join(" · ") : t("accounts.cardWaiting")}
+            </span>
+          ) : account.billing_mode === "invoice" && account.payment_terms ? (
+            <span className="ac-small">{account.payment_terms}</span>
+          ) : null}
+          {go("billing")}
+        </button>
+
+        <button className="ac-tile" onClick={() => onOpen("managers")}>
+          <span className="ac-tile-label">{t("accounts.tab.managers")}</span>
+          <span className="ac-tile-mid">
+            {managers.length ? t("accounts.ovManagers", { count: managers.length }) : t("accounts.ovNoManagers")}
+          </span>
+          {managers.length > 0 && (
+            <span className="ac-small">
+              {[
+                lastIn && t("accounts.ovLastIn", { name: lastIn.name ?? lastIn.email, date: fmtDate(lastIn.last_sign_in_at!) }),
+                neverIn > 0 && t("accounts.ovNeverIn", { count: neverIn }),
+              ].filter(Boolean).join(" · ")}
+            </span>
+          )}
+          {go("managers")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -920,11 +1220,13 @@ function BillingCard({
   account,
   isAdmin,
   cardsActive,
+  usage,
   onSaved,
 }: {
   account: Account;
   isAdmin: boolean;
   cardsActive: boolean;
+  usage: Usage | null;
   onSaved: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -940,24 +1242,6 @@ function BillingCard({
   const [monthly, setMonthly] = useState(centsToField(account.company_monthly_limit_cents));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [usage, setUsage] = useState<{
-    month: string;
-    used_cents: number;
-    monthly_limit_cents: number | null;
-    ride_limit_cents: number | null;
-  } | null>(null);
-  const [usageVersion, setUsageVersion] = useState(0);
-
-  useEffect(() => {
-    let alive = true;
-    supabase.rpc("ba_account_usage", { p_account: account.id }).then(({ data }) => {
-      if (!alive || !data?.ok) return;
-      setUsage(data);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [account.id, usageVersion]);
 
   const money = (cents: number) =>
     new Intl.NumberFormat(i18n.language, { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" }).format(cents / 100);
@@ -1003,7 +1287,6 @@ function BillingCard({
       return;
     }
     setMsg({ ok: true, text: t("accounts.billingSaved") });
-    setUsageVersion((v) => v + 1);
     onSaved();
   }
 
@@ -1015,7 +1298,7 @@ function BillingCard({
     usage?.monthly_limit_cents ? Math.min(100, (usage.used_cents / usage.monthly_limit_cents) * 100) : 0;
 
   return (
-    <>
+    <div className="ac-grid">
       <div className="ac-card">
         <div className="ac-card-label">
           <span>{t("accounts.billingTitle")}</span>
@@ -1129,12 +1412,7 @@ function BillingCard({
           </div>
         </div>
       )}
-
-      {/* A card-mode month gets a statement too, its lines paid by card (2b). */}
-      {account.billing_mode && (
-        <AccountStatements accountId={account.id} isAdmin={isAdmin} usage={usage} onChanged={onSaved} />
-      )}
-    </>
+    </div>
   );
 }
 

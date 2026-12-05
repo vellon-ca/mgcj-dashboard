@@ -1360,8 +1360,13 @@ function coverageDisplay(ride: any): { label: string; color: string } {
 // Information only: Assign, Edit and Cancel are in the ride's detail window,
 // which a click on the card opens.
 // The business-account badge (mgcj-app business-accounts-design.md §11): an
-// outlined chip with the building mark, never a tinted wash. Shown for a
-// passenger who is an active member of an active account (ba_badges_for).
+// outlined chip with the building mark, never a tinted wash. Shown for a RIDE
+// billed to an account, not for the person (Victor, 2026-12-05): a member who
+// books for themselves gets no badge. The name is the one frozen at booking.
+function rideAccountName(ride: Ride): string | null {
+  return ride.payment_method === "account" ? (ride.account_name ?? null) : null;
+}
+
 function AccountBadge({ name }: { name: string }) {
   return (
     <span className="db-acct-badge" title={name}>
@@ -1580,29 +1585,6 @@ export default function DashboardPage({
   const driverIconCacheRef = useRef<Map<string, google.maps.Icon>>(new Map());
 
   const [rides, setRides] = useState<Ride[]>([]);
-  // passenger profile id -> business account name, for the badge on ride cards.
-  const [accountBadges, setAccountBadges] = useState<Record<string, string>>({});
-  const badgeIdsKey = Array.from(new Set(rides.map((r) => r.passenger_id).filter(Boolean)))
-    .sort()
-    .join(",");
-  useEffect(() => {
-    if (!badgeIdsKey) return;
-    let alive = true;
-    supabase
-      .rpc("ba_badges_for", { p_profiles: badgeIdsKey.split(",") })
-      .then(({ data, error }) => {
-        // A failed lookup leaves the cards as they were: a badge is a hint.
-        if (!alive || error) return;
-        const next: Record<string, string> = {};
-        for (const b of (data ?? []) as { profile_id: string; account_name: string }[]) {
-          next[b.profile_id] ??= b.account_name;
-        }
-        setAccountBadges(next);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [badgeIdsKey]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   // Real per-driver verdicts for the ride whose assign picker is open, from
   // check-ride-conflicts. Keyed by driver id. Empty until the call returns —
@@ -4769,7 +4751,7 @@ export default function DashboardPage({
       </div>
       <div className="db-ride-name">
         {(ride as any).passenger?.name ?? t("common.unknown")}
-        {accountBadges[ride.passenger_id] && <AccountBadge name={accountBadges[ride.passenger_id]} />}
+        {rideAccountName(ride) && <AccountBadge name={rideAccountName(ride)!} />}
       </div>
       <div className="db-ride-route">
         {ride.pickup_address} → {ride.dropoff_address}
@@ -5921,7 +5903,7 @@ export default function DashboardPage({
                         </div>
                         <div className="db-ride-name">
                           {(ride as any).passenger?.name ?? t("dispatch.unknownPassenger")}
-                          {accountBadges[ride.passenger_id] && <AccountBadge name={accountBadges[ride.passenger_id]} />}
+                          {rideAccountName(ride) && <AccountBadge name={rideAccountName(ride)!} />}
                         </div>
                         <div className="db-ride-route">
                           {ride.pickup_address} → {ride.dropoff_address}
@@ -6041,7 +6023,7 @@ export default function DashboardPage({
                           <ScheduledRideCard
                             key={ride.id}
                             ride={ride}
-                            accountName={accountBadges[ride.passenger_id]}
+                            accountName={rideAccountName(ride) ?? undefined}
                             onCardClick={() => setRideDetail(ride)}
                           />
                         ))}
