@@ -3670,16 +3670,25 @@ export default function DashboardPage({
     bookAccountQuote && bookAccountQuote.key === bookAccountKey ? bookAccountQuote : null;
 
   useEffect(() => {
-    // The server's price for this trip on the account: what the business is
-    // billed, sent back as expected_total_cents so nobody bills a figure
-    // dispatch did not quote the caller.
+    // The price of this trip on the account: the form's locked quote (mgcj-app
+    // fare-quote-lock-design.md §9) with no discount and the account's fee,
+    // which book-account-ride answers from the quote without measuring. What
+    // the business is billed; sent back as expected_total_cents so nobody
+    // bills a figure dispatch did not quote the caller.
     setBookAccountQuoteError(null);
-    if (!bookingOpen || !bookAccountTrip || !bookAccountKey) return;
+    const quoteId = bookFareQuote?.quote_id;
+    if (!bookingOpen || !bookAccountTrip || !bookAccountKey || !quoteId) return;
     let cancelled = false;
     const key = bookAccountKey;
     const timer = setTimeout(async () => {
-      const { data, error } = await invokeFunction("book-account-ride", { ...bookAccountTrip, quote_only: true });
+      const { data, error } = await invokeFunction("book-account-ride", {
+        ...bookAccountTrip,
+        quote_id: quoteId,
+        quote_only: true,
+      });
       if (cancelled) return;
+      // The quote lapsed between refreshes: the next one re-runs this.
+      if (data?.code === "fare_quote_invalid") return;
       if (error || !data?.ok) {
         setBookAccountQuoteError(data?.code ?? "error");
         return;
@@ -3698,7 +3707,7 @@ export default function DashboardPage({
     };
     // bookAccountTrip is rebuilt every render; the key carries what it holds.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookingOpen, bookAccountKey]);
+  }, [bookingOpen, bookAccountKey, bookFareQuote?.quote_id]);
 
   /** book-account-ride's refusals (and the trigger's), as one sentence each. */
   function accountRefusal(code: string | null | undefined, name: string): string {
@@ -3734,9 +3743,25 @@ export default function DashboardPage({
     setBookLoading(true);
     setBookError(null);
     try {
+      // The form's locked quote, renewed first if about to run out (capped at
+      // the shown price, so the total can only stay or go down).
+      let fareQuote = bookFareQuoteRef.current;
+      if (fareQuote && !sameTrip(fareQuote, bookPickupCoords!, bookDropoffCoords!)) fareQuote = null;
+      if (fareQuote && fareQuote.expiresAt - Date.now() < QUOTE_MARGIN_MS) {
+        fareQuote = await requestFareQuote(fareQuote.pickup, fareQuote.dropoff, fareQuote.quote_id);
+        if (fareQuote) {
+          bookFareQuoteRef.current = fareQuote;
+          setBookFareQuote(fareQuote);
+        }
+      }
+      if (!fareQuote) {
+        setBookError(t("booking.noPrice"));
+        return;
+      }
       const scheduledAt = bookScheduled ? fromDateTimeLocal(bookScheduled).toISOString() : null;
       const { data, error } = await invokeFunction("book-account-ride", {
         ...bookAccountTrip,
+        quote_id: fareQuote.quote_id,
         scheduled_at: scheduledAt,
         driver_id: bookDriver || null,
         expected_total_cents: quote.totalCents,
@@ -3746,6 +3771,14 @@ export default function DashboardPage({
         return;
       }
       if (!data?.ok) {
+        // The quote lapsed or the trip moved: a fresh one, then book again.
+        if (data?.code === "fare_quote_invalid") {
+          const fresh = await requestFareQuote(fareQuote.pickup, fareQuote.dropoff);
+          bookFareQuoteRef.current = fresh;
+          setBookFareQuote(fresh);
+          setBookError(t("booking.acctPriceChanged"));
+          return;
+        }
         if (data?.code === "fare.changed" && bookAccountKey) {
           setBookAccountQuote({
             key: bookAccountKey,
