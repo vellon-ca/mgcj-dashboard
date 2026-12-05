@@ -53,6 +53,9 @@ import { driverOptionLabel } from "../lib/driverPickerText";
 import { rankDrivers, type RankedDriver } from "../lib/driverRanking";
 import { mapsScriptUrl } from "../lib/googleMaps";
 import { priceTrip } from "../lib/priceTrip";
+import {
+  QUOTE_MARGIN_MS, QUOTE_REFRESH_MS, quotedFare, requestFareQuote, sameTrip, type HeldFareQuote,
+} from "../lib/fareQuote";
 import { useTheme } from "../theme/ThemeContext";
 import { mapStyle } from "../theme/tokens";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM, type CompanyFrame } from "../lib/serviceAreaFraming";
@@ -1861,7 +1864,10 @@ export default function DashboardPage({
   // A requirement, not a tier, and never priced — there is no surcharge for
   // accessible service anywhere in this system (20261005010000).
   const [bookWheelchair, setBookWheelchair] = useState(false);
-  const [bookDistanceMetres, setBookDistanceMetres] = useState<number | null>(null);
+  // The locked quote behind the price on the form (lib/fareQuote.ts). The ref
+  // is what submit reads; the state re-prices the class and the fee preview.
+  const [bookFareQuote, setBookFareQuote] = useState<HeldFareQuote | null>(null);
+  const bookFareQuoteRef = useRef<HeldFareQuote | null>(null);
   const [bookBaseFare, setBookBaseFare] = useState<number | null>(null);
   // The fare box is the fare BEFORE any discount, whether auto-calculated or
   // typed; the discount and what the passenger pays are shown under it and
@@ -1883,6 +1889,10 @@ export default function DashboardPage({
   const [bookDriver, setBookDriver] = useState("");
   const [bookScheduled, setBookScheduled] = useState("");
   const [bookLoading, setBookLoading] = useState(false);
+  // Read by the quote refresh timer, which outlives the render it was made in.
+  const bookLoadingRef = useRef(false);
+  bookLoadingRef.current = bookLoading;
+  const bookPreviewKeyRef = useRef<string | null>(null);
   const [bookError, setBookError] = useState<string | null>(null);
   const activeRideIdsRef = useRef<string[]>([]);
   const pickupInputRef = useRef<HTMLInputElement>(null);
@@ -3361,73 +3371,62 @@ export default function DashboardPage({
   }, [editingRide]);
 
   useEffect(() => {
-    if (!bookPickupCoords || !bookDropoffCoords) return;
-    if (!(window as any).google?.maps) return;
-    setBookFareLoading(true);
-    setBookFareError(false);
-    const service = new google.maps.DistanceMatrixService();
-    service.getDistanceMatrix(
-      {
-        origins: [
-          new google.maps.LatLng(bookPickupCoords.lat, bookPickupCoords.lng),
-        ],
-        destinations: [
-          new google.maps.LatLng(bookDropoffCoords.lat, bookDropoffCoords.lng),
-        ],
-        travelMode: google.maps.TravelMode.DRIVING,
-      },
-      (response, status) => {
-        setBookFareLoading(false);
-        const element = response?.rows[0]?.elements[0];
-        if (status === "OK" && element?.status === "OK" && element.distance?.value) {
-          setBookDistanceMetres(element.distance.value);
-        } else {
-          setBookFareError(true);
-          setBookDistanceMetres(null);
-        }
-      },
-    );
-  }, [bookPickupCoords, bookDropoffCoords]);
-
-  useEffect(() => {
-    // Manual bookings are always cash; round up to the nearest dollar so the
-    // displayed estimate matches the fare that gets saved. Re-runs whenever
-    // the distance or the selected vehicle class (and its surcharge) changes.
-    // Priced by price_trip(), the server's own formula (lib/priceTrip.ts).
-    if (bookDistanceMetres == null || !bookPickupCoords || !bookDropoffCoords || !profile.company_id) return;
+    // The trip's price comes from quote-fare: one server measurement of the
+    // route, priced with the company's current rates. It replaces the
+    // browser's Distance Matrix call, which measured with a different Google
+    // API than the server's cash completion, so the driver's "collect" amount
+    // routinely differed from what dispatch quoted. Re-quoted every
+    // QUOTE_REFRESH_MS while the form is open, so a rate change shows here.
+    if (!bookingOpen || !bookPickupCoords || !bookDropoffCoords) return;
+    const pickup = bookPickupCoords;
+    const dropoff = bookDropoffCoords;
     let cancelled = false;
-    setBookFareLoading(true);
-    // A class change re-prices without re-measuring, so the error from an
-    // earlier failed price has to be cleared here too, not only on new coords.
-    setBookFareError(false);
-    priceTrip({
-      companyId: profile.company_id,
-      pickup: bookPickupCoords,
-      dropoff: bookDropoffCoords,
-      metres: bookDistanceMetres,
-      vehicleClassId: bookVehicleClassId || null,
-      // Unrounded: cash is rounded once, on fare + booking fee (bookQuote).
-      paymentMethod: "card",
-    }).then((fare) => {
+    const load = async (first: boolean) => {
+      if (first) {
+        setBookFareLoading(true);
+        setBookFareError(false);
+      }
+      const q = await requestFareQuote(pickup, dropoff);
       if (cancelled) return;
-      setBookFareLoading(false);
-      if (fare == null) {
-        setBookFareError(true);
+      if (first) setBookFareLoading(false);
+      if (!q) {
+        // A failed refresh keeps the quote on screen; submit renews it.
+        if (first) {
+          bookFareQuoteRef.current = null;
+          setBookFareQuote(null);
+          setBookFareError(true);
+        }
         return;
       }
-      setBookBaseFare(fare);
-    });
+      bookFareQuoteRef.current = q;
+      setBookFareQuote(q);
+    };
+    void load(true);
+    const timer = setInterval(() => {
+      if (!bookLoadingRef.current) void load(false);
+    }, QUOTE_REFRESH_MS);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [bookDistanceMetres, bookVehicleClassId, bookPickupCoords, bookDropoffCoords, profile.company_id]);
+  }, [bookingOpen, bookPickupCoords, bookDropoffCoords]);
+
+  useEffect(() => {
+    // The selected class's fare, straight from the quote (it prices every
+    // class at once): switching class makes no call. Pre-discount and
+    // unrounded; cash is rounded once, on fare + booking fee (bookQuote).
+    if (!bookFareQuote) return;
+    setBookFareError(false);
+    setBookBaseFare(quotedFare(bookFareQuote, bookVehicleClassId || null));
+  }, [bookFareQuote, bookVehicleClassId]);
 
   useEffect(() => {
     // A recalculated trip price replaces whatever is in the box, as it always
-    // has: a new route or vehicle class is a new fare.
-    if (bookBaseFare == null) return;
+    // has: a new route or vehicle class is a new fare. Not a custom price the
+    // dispatcher typed: the 15 s re-quote must never overwrite that.
+    if (bookBaseFare == null || bookCustom) return;
     setBookFare(bookBaseFare.toFixed(2));
-  }, [bookBaseFare]);
+  }, [bookBaseFare, bookCustom]);
 
   useEffect(() => {
     // What the passenger will pay: the same discount call submit makes, on the
@@ -3436,9 +3435,16 @@ export default function DashboardPage({
     // saved app offer never applies to a dispatch booking (20261025010000);
     // the dispatcher picks the code. Then the booking fee on the result, so
     // dispatch quotes the caller the full price.
-    setBookDiscountLine(null);
-    setBookQuote(null);
+    // Re-run on every quote refresh too (bookFareQuote), so a booking-fee
+    // change shows; clear the lines only when what is being priced changed,
+    // or they would blink every 15 s.
     const fare = bookCustom ? parseFloat(bookFare) : (bookBaseFare ?? NaN);
+    const previewKey = `${fare}|${bookDiscountCode.trim()}|${bookPassengerId ?? ""}|${bookPickupCoords?.lat},${bookPickupCoords?.lng}`;
+    if (previewKey !== bookPreviewKeyRef.current) {
+      bookPreviewKeyRef.current = previewKey;
+      setBookDiscountLine(null);
+      setBookQuote(null);
+    }
     if (!profile.company_id || !bookPickupCoords || !Number.isFinite(fare) || fare <= 0) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
@@ -3483,40 +3489,28 @@ export default function DashboardPage({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [bookFare, bookBaseFare, bookCustom, bookDiscountCode, bookPassengerId, bookPickupCoords, profile.company_id, t]);
+  }, [bookFare, bookBaseFare, bookCustom, bookDiscountCode, bookPassengerId, bookPickupCoords, bookFareQuote, profile.company_id, t]);
 
   useEffect(() => {
     // Fetches the distance for the current pickup/dropoff unconditionally
     // (including on initial edit-form load) so it's cached and ready for
     // the recalculation effect below — without needing to re-fetch it
-    // separately just because the vehicle class changed.
+    // separately just because the vehicle class changed. From quote-fare,
+    // which records the measurement: edit-ride reuses it on save, so a
+    // relocate saves at the price previewed here (it used to preview with
+    // Distance Matrix and save with Directions). Mid-ride the save prices
+    // driven + remaining from the car's position, which no preview can know.
     if (!editPickupCoords || !editDropoffCoords) return;
-    if (!(window as any).google?.maps) return;
+    let cancelled = false;
     setEditFareLoading(true);
-    const service = new google.maps.DistanceMatrixService();
-    service.getDistanceMatrix(
-      {
-        origins: [
-          new google.maps.LatLng(editPickupCoords.lat, editPickupCoords.lng),
-        ],
-        destinations: [
-          new google.maps.LatLng(
-            editDropoffCoords.lat,
-            editDropoffCoords.lng,
-          ),
-        ],
-        travelMode: google.maps.TravelMode.DRIVING,
-      },
-      (response, status) => {
-        setEditFareLoading(false);
-        const element = response?.rows[0]?.elements[0];
-        setEditDistanceMetres(
-          status === "OK" && element?.status === "OK" && element.distance?.value
-            ? element.distance.value
-            : null,
-        );
-      },
-    );
+    void requestFareQuote(editPickupCoords, editDropoffCoords).then((q) => {
+      if (cancelled) return;
+      setEditFareLoading(false);
+      setEditDistanceMetres(q?.metres ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [editPickupCoords, editDropoffCoords]);
 
   useEffect(() => {
@@ -3732,9 +3726,27 @@ export default function DashboardPage({
         }
         passengerProfile = { id: guestResult.id, name: guestResult.name };
       }
-      // The pre-discount fare: the server's usual price, or the custom one.
-      // The discount is applied here, once.
-      const baseFare = bookCustom ? parseFloat(bookFare) || null : bookBaseFare;
+      // The locked quote this ride is booked on: the one on screen, renewed
+      // first if it is about to run out (the renewal is capped at the shown
+      // price, so it can only stay or go down). The database copies the fare
+      // from it at insert; without one (quote-fare unreachable) the ride books
+      // as before and is priced again at completion.
+      let quote = bookFareQuoteRef.current;
+      if (quote && !sameTrip(quote, bookPickupCoords, bookDropoffCoords)) quote = null;
+      if (quote && quote.expiresAt - Date.now() < QUOTE_MARGIN_MS) {
+        quote = await requestFareQuote(quote.pickup, quote.dropoff, quote.quote_id);
+        if (quote) {
+          bookFareQuoteRef.current = quote;
+          setBookFareQuote(quote);
+        }
+      }
+      // The pre-discount fare: the quote's usual price, or the custom one.
+      // The discount is applied here, once (the trigger applies the same).
+      const baseFare = bookCustom
+        ? parseFloat(bookFare) || null
+        : quote
+          ? quotedFare(quote, bookVehicleClassId || null)
+          : bookBaseFare;
       let finalFare = baseFare;
       let preDiscountFare: number | null = null;
       let discountAmount: number | null = null;
@@ -3779,8 +3791,8 @@ export default function DashboardPage({
 
       // Manual bookings are always cash. With a booking fee, cash is rounded
       // once, on fare + fee, and the round-up is part of the fee; without one
-      // the fare is rounded up, as before. The server prices a cash ride again
-      // at completion either way (a custom price excepted); this is the quote.
+      // the fare is rounded up, as before. apply_fare_quote applies the same
+      // rule to the quote's fare at insert, and the driver collects that.
       if (finalFare != null && !(bookQuote && bookQuote.fee > 0)) {
         finalFare = Math.ceil(finalFare);
       }
@@ -3803,6 +3815,7 @@ export default function DashboardPage({
         payment_method: "cash",
         vehicle_class_id: bookVehicleClassId || null,
         requires_wheelchair: bookWheelchair,
+        fare_quote_id: quote?.quote_id ?? null,
       };
       if (bookScheduled) {
         rideData.status = "scheduled";
@@ -3887,7 +3900,8 @@ export default function DashboardPage({
       setBookPassengerRegistered(false);
       setBookDiscountCode("");
       setBookVehicleClassId("");
-      setBookDistanceMetres(null);
+      bookFareQuoteRef.current = null;
+      setBookFareQuote(null);
       setBookBaseFare(null);
       setBookDiscountLine(null);
       setBookPassengerId(null);
