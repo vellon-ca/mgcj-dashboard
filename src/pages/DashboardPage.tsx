@@ -4898,7 +4898,6 @@ export default function DashboardPage({
         .db-driver-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .db-car-num { margin-left: auto; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 600; color: var(--c-text-2); letter-spacing: 0.08em; }
         .db-driver-sub { font-size: 11px; color: var(--c-text-2); margin-top: 1px; }
-        .db-driver-phone { font-size: 11px; color: var(--c-text-2); margin-top: 3px; }
         .db-online-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-left: auto; }
         .db-driver-status-on-ride, .db-driver-status-available { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--c-text); margin-top: 3px; font-weight: 500; }
         .db-driver-status-on-ride::before, .db-driver-status-available::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
@@ -4951,6 +4950,7 @@ export default function DashboardPage({
         .db-revoke-btn:hover { border-color: var(--c-red); }
         .db-copy-btn { background: var(--c-surface-alt); color: var(--c-text); border: 1px solid var(--c-border); border-radius: 6px; padding: 3px 10px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: system-ui, sans-serif; transition: border-color 0.12s; }
         .db-copy-btn:hover { border-color: var(--c-text-3); }
+        .db-copy-icon { padding: 3px 7px; display: inline-flex; align-items: center; }
         .db-copy-btn:disabled, .db-revoke-btn:disabled { opacity: 0.5; cursor: default; }
         .db-map-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
         .db-map { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
@@ -5914,11 +5914,12 @@ export default function DashboardPage({
                                 <div style={{ display: "flex", gap: 6 }}>
                                   {!expired && (
                                     <button
-                                      className="db-copy-btn"
+                                      className="db-copy-btn db-copy-icon"
                                       onClick={() => navigator.clipboard.writeText(invite.code)}
                                       title={t("discounts.copyCode")}
+                                      aria-label={t("discounts.copyCode")}
                                     >
-                                      {t("drivers.copy")}
+                                      <Icon name="copy" size={13} />
                                     </button>
                                   )}
                                   <button
@@ -6076,9 +6077,6 @@ export default function DashboardPage({
                                   : "var(--c-text-3)",
                               }}
                             />
-                          </div>
-                          <div className="db-driver-phone">
-                            {(driver as any).profile?.phone ?? ""}
                           </div>
                         </div>
                       );

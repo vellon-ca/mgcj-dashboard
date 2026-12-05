@@ -17,7 +17,8 @@ export type IconName =
   | "close"
   | "calendar"
   | "signal"
-  | "hourglass";
+  | "hourglass"
+  | "copy";
 
 const PATHS: Record<IconName, ReactNode> = {
   clock: (
@@ -61,6 +62,12 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   hourglass: <path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9" />,
+  copy: (
+    <>
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+    </>
+  ),
 };
 
 export default function Icon({
