@@ -578,6 +578,7 @@
     "driverAssigned": "Driver assigned",
     "dueAt": "due at {{when}}",
     "errAssignFailed": "Failed to assign driver: {{reason}}",
+    "ownRide": "This driver is the passenger on this ride, so they can't be assigned to it. Choose another driver.",
     "errCancelFailed": "Couldn't cancel this ride — the payment hold could not be released.",
     "flaggedIssues_one": "Passenger flagged {{count}} issue",
     "flaggedIssues_other": "Passenger flagged {{count}} issues",

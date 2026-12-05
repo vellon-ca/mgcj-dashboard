@@ -3744,7 +3744,9 @@ export default function DashboardPage({
         .select("id")
         .single();
       if (error) {
-        setBookError(error.message);
+        // Drivers who ride: the guard_own_ride trigger refuses a ride given to
+        // a driver account of its own passenger's person.
+        setBookError(/\bown_ride\b/.test(error.message) ? t("dispatch.ownRide") : error.message);
         setBookLoading(false);
         return;
       }
@@ -3870,6 +3872,13 @@ export default function DashboardPage({
         if (confirm(t("dispatch.confirmMismatch", { reason }))) {
           return assignDriver(rideId, driverId, true);
         }
+        setAssigningRide(null);
+        return;
+      }
+      // Drivers who ride: this driver is the ride's passenger (another of
+      // their accounts). A refusal, not a confirmable warning.
+      if (res.status === 409 && body.error === "own_ride") {
+        alert(t("dispatch.ownRide"));
         setAssigningRide(null);
         return;
       }

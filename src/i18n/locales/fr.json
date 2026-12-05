@@ -578,6 +578,7 @@
     "driverAssigned": "Chauffeur assigné",
     "dueAt": "attendu à {{when}}",
     "errAssignFailed": "Échec de l'assignation du chauffeur : {{reason}}",
+    "ownRide": "Ce chauffeur est le passager de cette course, il ne peut donc pas y être assigné. Choisissez un autre chauffeur.",
     "errCancelFailed": "Impossible d'annuler cette course — l'autorisation de paiement n'a pas pu être libérée.",
     "flaggedIssues_one": "Le passager a signalé {{count}} problème",
     "flaggedIssues_other": "Le passager a signalé {{count}} problèmes",
