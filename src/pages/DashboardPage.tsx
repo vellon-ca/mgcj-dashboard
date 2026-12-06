@@ -54,6 +54,7 @@ import { driverOptionLabel } from "../lib/driverPickerText";
 import { rankDrivers, type RankedDriver } from "../lib/driverRanking";
 import { mapsScriptUrl } from "../lib/googleMaps";
 import { priceTrip } from "../lib/priceTrip";
+import { computePath, cutAt, loadStoredRoute, pickupLeg } from "../lib/rideRoute";
 import {
   QUOTE_MARGIN_MS, QUOTE_REFRESH_MS, quotedFare, requestFareQuote, sameTrip, type HeldFareQuote,
 } from "../lib/fareQuote";
@@ -1536,6 +1537,8 @@ export default function DashboardPage({
 
   const mapRef = useRef<HTMLDivElement>(null);
   const googleMapRef = useRef<google.maps.Map | null>(null);
+  // Bumped on each ride opened, so a slow route answer for the last one is dropped.
+  const routeSnapshotToken = useRef(0);
   const markersRef = useRef<Map<string, google.maps.Marker>>(new Map());
   // Which ride's pickup/drop-off dots belong on the map. Endpoint markers used
   // to be drawn for every active ride at once, which turns into a field of dots
@@ -3170,8 +3173,6 @@ export default function DashboardPage({
     const inProgress = ride.status === "in_progress";
     const origin = driverPos ?? pickup;
     const dest = dropoff;
-    // Waypoints for the new Routes API: driver → pickup → drop-off before pickup.
-    const intermediates = !inProgress && driverPos ? [pickup] : [];
 
     // Frame the relevant points.
     const bounds = new google.maps.LatLngBounds();
@@ -3181,42 +3182,43 @@ export default function DashboardPage({
     if (driverPos) bounds.extend(driverPos);
     map.fitBounds(bounds, 80);
 
-    // Road-snapped snapshot via the Routes API (computeRoutes); straight-line
+    // Road-snapped line (lib/rideRoute.ts): the ride's stored route, plus one
+    // Routes call for driver → pickup per (ride, driver). Straight-line
     // fallback if the key isn't authorized for Routes or the request fails.
     const fallbackPath = inProgress
       ? [origin, dest]
       : driverPos
         ? [origin, pickup, dest]
         : [pickup, dest];
-    void computeRouteSnapshot(origin, dest, intermediates, fallbackPath);
+    const token = ++routeSnapshotToken.current;
+    void routeSnapshot(ride, inProgress, driverPos, pickup, dropoff).then((path) => {
+      if (token !== routeSnapshotToken.current) return; // another ride was opened
+      drawRouteOverlay(path ?? fallbackPath);
+    });
   }
 
-  async function computeRouteSnapshot(
-    origin: google.maps.LatLngLiteral,
-    destination: google.maps.LatLngLiteral,
-    intermediates: google.maps.LatLngLiteral[],
-    fallbackPath: google.maps.LatLngLiteral[],
-  ) {
+  async function routeSnapshot(
+    ride: Ride,
+    inProgress: boolean,
+    driverPos: google.maps.LatLngLiteral | null,
+    pickup: google.maps.LatLngLiteral,
+    dropoff: google.maps.LatLngLiteral,
+  ): Promise<google.maps.LatLngLiteral[] | null> {
     try {
-      const { Route } = (await google.maps.importLibrary("routes")) as any;
-      const { routes } = await Route.computeRoutes({
-        origin,
-        destination,
-        intermediates,
-        travelMode: "DRIVING",
-        fields: ["path"],
-      });
-      const path = routes?.[0]?.path;
-      if (Array.isArray(path) && path.length > 0) {
-        drawRouteOverlay(path.map((p: any) => ({ lat: p.lat, lng: p.lng })));
-      } else {
-        drawRouteOverlay(fallbackPath);
+      const stored = await loadStoredRoute(ride.id, dropoff);
+      if (inProgress) {
+        if (stored) return driverPos ? cutAt(stored, driverPos).path : stored;
+        return driverPos ? await computePath(driverPos, dropoff) : null;
       }
+      if (!driverPos || !ride.driver_id) return stored ?? (await computePath(pickup, dropoff));
+      if (!stored) return await computePath(driverPos, dropoff, [pickup]);
+      const leg = await pickupLeg(ride.id, ride.driver_id, driverPos, pickup);
+      return leg ? [...leg, ...stored] : stored;
     } catch (e) {
       // A REQUEST_DENIED here means the dashboard's Maps key isn't authorized
       // for the Routes API — enable "Routes API" and add it to the key.
-      console.warn("[route] Routes API failed; drawing straight line", e);
-      drawRouteOverlay(fallbackPath);
+      console.warn("[route] route snapshot failed; drawing straight line", e);
+      return null;
     }
   }
 
