@@ -10,6 +10,7 @@ import { useTheme } from "../theme/ThemeContext";
 import type { Ride } from "../types";
 import { supabase } from "../lib/supabase";
 import { logDispatchEvent } from "../lib/logDispatchEvent";
+import { downloadCSV, esc, printReport } from "../lib/exports";
 import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 import { fmtDate, fmtDateTime, fmtMonthYear, fmtTime, monthShort, weekdayShort } from "../i18n/format";
@@ -31,7 +32,7 @@ import {
   rideStatusLabel,
   SETTLEMENT_ROUTE_KEYS,
 } from "../lib/labels";
-import { canOfferRefund, isDirectCharge, settlementFigures, settlementRouteOf } from "../lib/rideSettlement";
+import { canOfferRefund, isDirectCharge, paidByCard, settlementFigures, settlementRouteOf } from "../lib/rideSettlement";
 import RefundRideModal from "../components/RefundRideModal";
 import Icon from "../components/Icon";
 
@@ -48,8 +49,6 @@ const refundReasonLabel = (reason: string) =>
 const cancelReasonLabel = (reason: string) =>
   CANCEL_REASON_KEYS[reason] ? i18next.t(CANCEL_REASON_KEYS[reason]) : reason;
 
-const esc = (s: string | null | undefined) =>
-  (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ── Types ─────────────────────────────────────────────────────────────
 interface DayRevenue {
@@ -71,6 +70,10 @@ interface DriverStat {
   earnings: number;
   cashEarnings: number;
   cardEarnings: number;
+  // Fares on rides billed to a business account (payment_method 'account').
+  // The driver collected nothing, so this is what the company owes them on
+  // top of card payouts (business-accounts-design.md, phase 2a).
+  accountEarnings: number;
   cancelRate: number;
   cancelled: number;
   avgFare: number;
@@ -93,6 +96,11 @@ interface DayStat {
 // rendered nothing — until someone remembered to add it in both the interface
 // and the map below. arrived_at/no_show_at were the ones that caught it. The
 // three fields here are genuinely derived (joined lookups, not row columns).
+// "account · Valley Regional" for a ride billed to a business account: the
+// name frozen on the ride at booking (mgcj-app 20261114050000).
+const paymentWithAccount = (r: { payment_method: string | null; account_name?: string | null }) =>
+  r.payment_method === "account" && r.account_name ? `${r.payment_method} · ${r.account_name}` : (r.payment_method ?? "");
+
 interface RideRow extends Ride {
   passenger_name: string;
   driver_name: string;
@@ -720,66 +728,6 @@ const approvalBlock = () => `
     </div>
   </div>`;
 
-function printReport(title: string, html: string, companyLabel = "M&G C&J") {
-  const win = window.open("", "_blank");
-  if (!win) return;
-  win.document.write(`<!DOCTYPE html><html><head>
-    <title>${title}</title>
-    <style>
-      * { box-sizing: border-box; margin: 0; padding: 0; }
-      body { font-family: -apple-system, system-ui, sans-serif; color: #111; padding: 40px; font-size: 13px; }
-      h1 { font-size: 22px; font-weight: 700; margin-bottom: 4px; }
-      .sub { color: #666; font-size: 12px; margin-bottom: 28px; }
-      .kpi-row { display: flex; gap: 16px; margin-bottom: 28px; flex-wrap: wrap; }
-      .kpi { border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px 18px; min-width: 120px; }
-      .kpi-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; margin-bottom: 4px; }
-      .kpi-value { font-size: 22px; font-weight: 700; }
-      table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-      th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
-      td { font-size: 13px; padding: 9px 10px; border-bottom: 1px solid #f3f4f6; vertical-align: top; }
-      tr:last-child td { border-bottom: none; }
-      .section-title { font-size: 14px; font-weight: 600; margin: 24px 0 12px; color: #111; }
-      .footer { margin-top: 40px; font-size: 11px; color: #9ca3af; border-top: 1px solid #f3f4f6; padding-top: 12px; }
-      .month-section + .month-section { break-before: page; padding-top: 48px; }
-      .month-heading-row { font-size: 14px; font-weight: 600; color: #111; margin-bottom: 10px; }
-      thead { display: table-header-group; }
-      tfoot { display: table-footer-group; }
-      .pg-spacer td, .pg-spacer-sm td, .pg-spacer-foot td { border: none !important; padding: 0 !important; height: 0; }
-      @page { margin: 0; }
-      @media print {
-        body { padding: 48px 56px; }
-        .pg-spacer td, .pg-spacer-foot td { height: 48px; }
-        .pg-spacer-sm td { height: 36px; }
-      }
-    </style>
-  </head><body>${html}<div class="footer">${esc(
-    i18next.t("analytics.printFooter", {
-      company: companyLabel,
-      when: fmtDateTime(new Date()),
-    }),
-  )}</div></body></html>`);
-  win.document.close();
-  setTimeout(() => {
-    win.print();
-  }, 400);
-}
-
-function downloadCSV(filename: string, headers: string[], rows: string[][]) {
-  const escape = (v: string | null | undefined) => {
-    const s = v ?? '';
-    const safe = /^[=+\-@\t]/.test(s) ? `\t${s}` : s;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
-  const csv = [headers, ...rows].map((r) => r.map(escape).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 // ── Date helpers ──────────────────────────────────────────────────────
 // Months and days on the COMPANY's clock (lib/companyZone.ts), never the
 // browser's: a ride at 11 pm on the 31st belongs to the month it happened in.
@@ -838,8 +786,10 @@ export default function AnalyticsPage({
     cancelRate: 0,
     cashRevenue: 0,
     cardRevenue: 0,
+    accountRevenue: 0,
     cashRides: 0,
     cardRides: 0,
+    accountRides: 0,
     revenueToday: 0,
     revenueWeek: 0,
     revenueMonth: 0,
@@ -919,6 +869,18 @@ export default function AnalyticsPage({
     cash_fee_tax: number;
   } | null>(null);
   const [cashSettlementLoading, setCashSettlementLoading] = useState(true);
+  // Account lane (business accounts, phase 2a): rides billed to a business.
+  // The driver collected nothing and Vellon took nothing at the door, so
+  // Vellon's fee AND the whole booking fee are owed to Vellon, on its monthly
+  // invoice (company_account_settlement, mgcj-app 20261114030000).
+  const [accountSettlement, setAccountSettlement] = useState<{
+    rides: number;
+    fares: number;
+    fee: number;
+    feeTax: number;
+    bookingFees: number;
+    bookingFeeTax: number;
+  } | null>(null);
   // Card fee breakdown (company_settles view). Gross fares decomposed into what
   // the company kept (net) vs what Vellon and Stripe took, over settled rides.
   // Reconciles: gross = net + vellon_fee + stripe_fee. Only fetched/used when the
@@ -1194,8 +1156,15 @@ export default function AnalyticsPage({
             (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
             0,
           ),
+        // Card is card only: an account ride used to land here (`!== "cash"`).
         cardRevenue: completed(periodRides)
-          .filter((r: any) => r.payment_method !== "cash")
+          .filter((r: any) => r.payment_method === "card")
+          .reduce(
+            (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
+            0,
+          ),
+        accountRevenue: completed(periodRides)
+          .filter((r: any) => r.payment_method === "account")
           .reduce(
             (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
             0,
@@ -1204,7 +1173,10 @@ export default function AnalyticsPage({
           (r: any) => r.payment_method === "cash",
         ).length,
         cardRides: completedPeriod.filter(
-          (r: any) => r.payment_method !== "cash",
+          (r: any) => r.payment_method === "card",
+        ).length,
+        accountRides: completedPeriod.filter(
+          (r: any) => r.payment_method === "account",
         ).length,
         revenueToday: sum(
           allRidesData.filter((r: any) => new Date(r.created_at) >= todayStart),
@@ -1282,7 +1254,13 @@ export default function AnalyticsPage({
               0,
             );
           const cardEarn = comp
-            .filter((r: any) => r.payment_method !== "cash")
+            .filter((r: any) => r.payment_method === "card")
+            .reduce(
+              (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
+              0,
+            );
+          const accountEarn = comp
+            .filter((r: any) => r.payment_method === "account")
             .reduce(
               (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
               0,
@@ -1308,6 +1286,7 @@ export default function AnalyticsPage({
             earnings: earn,
             cashEarnings: cashEarn,
             cardEarnings: cardEarn,
+            accountEarnings: accountEarn,
             cancelRate: dr.length ? (canc.length / dr.length) * 100 : 0,
             cancelled: canc.length,
             avgFare: comp.length ? earn / comp.length : 0,
@@ -1456,10 +1435,16 @@ export default function AnalyticsPage({
       else if (period === "month") startDate = startOfMonth(now);
       else startDate = startOfYear(now);
 
-      const { data, error } = await supabase.rpc("company_cash_settlement", {
-        p_from: startDate.toISOString(),
-        p_to: now.toISOString(),
-      });
+      const [{ data, error }, acct] = await Promise.all([
+        supabase.rpc("company_cash_settlement", {
+          p_from: startDate.toISOString(),
+          p_to: now.toISOString(),
+        }),
+        supabase.rpc("company_account_settlement", {
+          p_from: startDate.toISOString(),
+          p_to: now.toISOString(),
+        }),
+      ]);
       if (fetchId !== settlementFetchId.current) return;
       if (error) {
         console.error("[fetchCashSettlement]", error.message);
@@ -1471,6 +1456,20 @@ export default function AnalyticsPage({
           cash_fares: Number(row?.cash_fares ?? 0),
           cash_fee_owed: Number(row?.cash_fee_owed ?? 0),
           cash_fee_tax: Number(row?.cash_fee_tax ?? 0),
+        });
+      }
+      if (acct.error) {
+        console.error("[fetchCashSettlement] account lane", acct.error.message);
+        setAccountSettlement(null);
+      } else {
+        const a = acct.data?.[0];
+        setAccountSettlement({
+          rides: Number(a?.account_rides ?? 0),
+          fares: Number(a?.account_fares ?? 0),
+          fee: Number(a?.account_fee_owed ?? 0),
+          feeTax: Number(a?.account_fee_tax ?? 0),
+          bookingFees: Number(a?.account_booking_fees ?? 0),
+          bookingFeeTax: Number(a?.account_booking_fee_tax ?? 0),
         });
       }
     } finally {
@@ -1581,7 +1580,9 @@ export default function AnalyticsPage({
         .from("rides")
         .select("id, ride_ref, completed_at, created_at, fare_final, transfer_amount_cents, driver_id, settlement_route, settlement_resolved_at, stripe_dispute_id, platform_fee_percent_at_completion, stripe_fee, stripe_charge_account_id, application_fee_cents, application_fee_returned_cents, stripe_processing_fee_cents, refunded_amount_cents")
         .eq("company_id", companyId)
-        .eq("payment_method", "card")
+        // Every fare paid through Stripe: a passenger's card, or a business's
+        // card (2b), as company_settlement_rollup counts them.
+        .or("payment_method.eq.card,and(payment_method.eq.account,account_billing.eq.card)")
         .eq("status", "completed")
         .gte("completed_at", startDate.toISOString())
         .lt("completed_at", now.toISOString())
@@ -1991,7 +1992,11 @@ export default function AnalyticsPage({
 
   // One name for a payment on every receipt surface: "Visa ••4242", "Cash".
   const payLabel = (row: Parameters<typeof paymentLabel>[0]) =>
-    paymentLabel(row, { card: t("rideDetail.card"), cash: t("rideDetail.cash") });
+    paymentLabel(row, {
+      card: t("rideDetail.card"),
+      cash: t("rideDetail.cash"),
+      account: (name) => (name ? t("rideDetail.accountNamed", { name }) : t("rideDetail.account")),
+    });
 
   function printReceipt(
     inv: ReceiptRow,
@@ -2149,7 +2154,7 @@ export default function AnalyticsPage({
       const settledRoute = settlementRouteOf(ride);
       const figures = settlementFigures(ride);
       const settlementHtml =
-        ride.payment_method === "card" && settledRoute
+        paidByCard(ride) && settledRoute
           ? `
         <div style="margin-bottom: 16px; background: #FFF7ED; border: 1px dashed #FDBA74; border-radius: 10px; padding: 14px;">
           <p style="font-size: 11px; font-weight: 600; color: #9A3412; margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.04em;">${esc(t("receipt.internalSettlement"))}</p>
@@ -2302,7 +2307,7 @@ export default function AnalyticsPage({
     const rows = driverStats
       .map(
         (d) =>
-          `<tr><td>${esc(d.name)}</td><td>${d.rides}</td><td>$${d.earnings.toFixed(2)}</td><td>$${d.cashEarnings.toFixed(2)}</td><td>$${d.cardEarnings.toFixed(2)}</td><td>$${d.avgFare.toFixed(2)}</td><td>${d.cancelRate.toFixed(1)}%</td><td>${d.avgRating?.toFixed(1) ?? "—"}</td></tr>`,
+          `<tr><td>${esc(d.name)}</td><td>${d.rides}</td><td>$${d.earnings.toFixed(2)}</td><td>$${d.cashEarnings.toFixed(2)}</td><td>$${d.cardEarnings.toFixed(2)}</td><td>$${d.accountEarnings.toFixed(2)}</td><td>$${d.avgFare.toFixed(2)}</td><td>${d.cancelRate.toFixed(1)}%</td><td>${d.avgRating?.toFixed(1) ?? "—"}</td></tr>`,
       )
       .join("");
     const periodLabel = t(`analytics.period.${period}`);
@@ -2319,12 +2324,13 @@ export default function AnalyticsPage({
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.thisYear"))}</div><div class="kpi-value">$${totals.revenueYear.toFixed(2)}</div></div>
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.cashRides"))}</div><div class="kpi-value">$${totals.cashRevenue.toFixed(2)}</div></div>
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.cardRides"))}</div><div class="kpi-value">$${totals.cardRevenue.toFixed(2)}</div></div>
+        ${totals.accountRides > 0 ? `<div class="kpi"><div class="kpi-label">${esc(t("analytics.accountRides"))}</div><div class="kpi-value">$${totals.accountRevenue.toFixed(2)}</div></div>` : ""}
       </div>
       ${chartSVG ? `<div class="section-title">${esc(t("analytics.revenueOverTime"))}${period === "today" ? ` · ${esc(t("analytics.byHour"))}` : ""}</div><div style="margin-bottom:24px">${chartSVG}</div>` : ""}
       <div class="section-title">${esc(t("analytics.driverEarningsFor", { period: periodLabel }))}</div>
-      <table><thead><tr class="pg-spacer"><td colspan="8"></td></tr><tr><th>${esc(t("csv.driver"))}</th><th>${esc(t("csv.rides"))}</th><th>${esc(t("csv.earnings"))}</th><th>${esc(t("rideDetail.cash"))}</th><th>${esc(t("rideDetail.card"))}</th><th>${esc(t("csv.avgFare"))}</th><th>${esc(t("csv.cancelRate"))}</th><th>${esc(t("csv.avgRating"))}</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan='8' style='color:#9ca3af'>${esc(t("analytics.noDataPeriod"))}</td></tr>`}</tbody>
-      <tfoot><tr class="pg-spacer-foot"><td colspan="8"></td></tr></tfoot></table>
+      <table><thead><tr class="pg-spacer"><td colspan="9"></td></tr><tr><th>${esc(t("csv.driver"))}</th><th>${esc(t("csv.rides"))}</th><th>${esc(t("csv.earnings"))}</th><th>${esc(t("rideDetail.cash"))}</th><th>${esc(t("rideDetail.card"))}</th><th>${esc(t("rideDetail.account"))}</th><th>${esc(t("csv.avgFare"))}</th><th>${esc(t("csv.cancelRate"))}</th><th>${esc(t("csv.avgRating"))}</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan='9' style='color:#9ca3af'>${esc(t("analytics.noDataPeriod"))}</td></tr>`}</tbody>
+      <tfoot><tr class="pg-spacer-foot"><td colspan="9"></td></tr></tfoot></table>
       ${approvalBlock()}
     `,
       label,
@@ -2350,7 +2356,7 @@ export default function AnalyticsPage({
         <td style="font-size:11px">${esc(r.dropoff_address)}</td>
         <td>${r.fare_final ? `$${r.fare_final.toFixed(2)}` : r.fare_estimate ? `$${r.fare_estimate.toFixed(2)}` : "—"}</td>
         <td>${rideStatusLabel(r.status)}</td>
-        <td>${esc(r.payment_method)}</td>
+        <td>${esc(paymentWithAccount(r))}</td>
         <td style="font-family:monospace;font-size:11px">${esc(r.receipt_number) || "—"}</td>
       </tr>`,
       )
@@ -2397,7 +2403,7 @@ export default function AnalyticsPage({
           <td style="font-size:11px">${esc(r.dropoff_address)}</td>
           <td>${r.fare_final ? `$${r.fare_final.toFixed(2)}` : r.fare_estimate ? `$${r.fare_estimate.toFixed(2)}` : "—"}</td>
           <td>${rideStatusLabel(r.status)}</td>
-          <td>${esc(r.payment_method)}</td>
+          <td>${esc(paymentWithAccount(r))}</td>
           <td style="font-family:monospace;font-size:11px">${esc(r.receipt_number) || "—"}</td>
         </tr>`,
           )
@@ -2462,7 +2468,7 @@ export default function AnalyticsPage({
             ? `$${r.fare_estimate.toFixed(2)}`
             : "",
         rideStatusLabel(r.status),
-        r.payment_method,
+        paymentWithAccount(r),
         r.receipt_number ?? "",
       ]),
     );
@@ -2483,6 +2489,7 @@ export default function AnalyticsPage({
         t("csv.earnings"),
         t("rideDetail.cash"),
         t("rideDetail.card"),
+        t("rideDetail.account"),
         t("csv.avgFare"),
         t("csv.cancelRate"),
         t("csv.avgRating"),
@@ -2494,6 +2501,7 @@ export default function AnalyticsPage({
         `$${d.earnings.toFixed(2)}`,
         `$${d.cashEarnings.toFixed(2)}`,
         `$${d.cardEarnings.toFixed(2)}`,
+        `$${d.accountEarnings.toFixed(2)}`,
         `$${d.avgFare.toFixed(2)}`,
         `${d.cancelRate.toFixed(1)}%`,
         d.avgRating?.toFixed(1) ?? "",
@@ -2654,6 +2662,7 @@ export default function AnalyticsPage({
         <td style="color:#15803d;font-weight:600">$${d.earnings.toFixed(2)}</td>
         <td>$${d.cashEarnings.toFixed(2)}</td>
         <td>$${d.cardEarnings.toFixed(2)}</td>
+        <td>$${d.accountEarnings.toFixed(2)}</td>
         <td>$${d.avgFare.toFixed(2)}</td>
         <td>${d.cancelRate.toFixed(1)}%</td>
         <td>${d.avgRating?.toFixed(1) ?? "—"}</td>
@@ -2667,9 +2676,9 @@ export default function AnalyticsPage({
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.totalEarnings"))}</div><div class="kpi-value">$${totalEarnings.toFixed(2)}</div></div>
       </div>
       <table>
-        <thead><tr class="pg-spacer"><td colspan="8"></td></tr><tr><th>${esc(t("csv.driver"))}</th><th>${esc(t("csv.rides"))}</th><th>${esc(t("csv.earnings"))}</th><th>${esc(t("rideDetail.cash"))}</th><th>${esc(t("rideDetail.card"))}</th><th>${esc(t("csv.avgFare"))}</th><th>${esc(t("csv.cancelPct"))}</th><th>${esc(t("csv.avgRating"))}</th></tr></thead>
-        <tbody>${tableRows || `<tr><td colspan='8' style='color:#9ca3af'>${esc(t("analytics.noDataPeriod"))}</td></tr>`}</tbody>
-        <tfoot><tr class="pg-spacer-foot"><td colspan="8"></td></tr></tfoot>
+        <thead><tr class="pg-spacer"><td colspan="9"></td></tr><tr><th>${esc(t("csv.driver"))}</th><th>${esc(t("csv.rides"))}</th><th>${esc(t("csv.earnings"))}</th><th>${esc(t("rideDetail.cash"))}</th><th>${esc(t("rideDetail.card"))}</th><th>${esc(t("rideDetail.account"))}</th><th>${esc(t("csv.avgFare"))}</th><th>${esc(t("csv.cancelPct"))}</th><th>${esc(t("csv.avgRating"))}</th></tr></thead>
+        <tbody>${tableRows || `<tr><td colspan='9' style='color:#9ca3af'>${esc(t("analytics.noDataPeriod"))}</td></tr>`}</tbody>
+        <tfoot><tr class="pg-spacer-foot"><td colspan="9"></td></tr></tfoot>
       </table>
       ${approvalBlock()}
     `, label);
@@ -3299,12 +3308,12 @@ export default function AnalyticsPage({
                   {/* Cash vs card split */}
                   <div className="an-chart-card" style={{ marginBottom: 16 }}>
                     <div className="an-chart-title">
-                      {t("analytics.cashVsCard")} · {periodPhrase}
+                      {totals.accountRides > 0 ? t("analytics.howPaid") : t("analytics.cashVsCard")} · {periodPhrase}
                     </div>
                     <div
                       style={{
                         display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
+                        gridTemplateColumns: totals.accountRides > 0 ? "1fr 1fr 1fr" : "1fr 1fr",
                         gap: 12,
                       }}
                     >
@@ -3407,6 +3416,41 @@ export default function AnalyticsPage({
                           {t("analytics.viaStripe")}
                         </div>
                       </div>
+                      {/* Rides billed to a business account (phase 2a): shown
+                          only when there are some, so a company without
+                          accounts sees the two cards it always had. */}
+                      {totals.accountRides > 0 && (
+                        <div
+                          style={{
+                            background: "var(--c-bg)",
+                            borderRadius: 10,
+                            padding: "14px 16px",
+                            border: "1px solid var(--c-border-subtle)",
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: 10,
+                              color: "var(--c-text-2)",
+                              fontWeight: 600,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.06em",
+                              marginBottom: 6,
+                            }}
+                          >
+                            {t("rideDetail.account")}
+                          </div>
+                          <div style={{ fontSize: 22, fontWeight: 700, color: "var(--c-text)" }}>
+                            ${totals.accountRevenue.toFixed(2)}
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--c-text-2)", marginTop: 4 }}>
+                            {t("analytics.ridesCount", { count: totals.accountRides })}
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--c-text-2)", marginTop: 6 }}>
+                            {t("analytics.billedToBusinesses")}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -3497,6 +3541,7 @@ export default function AnalyticsPage({
                               "csv.earnings",
                               "rideDetail.cash",
                               "rideDetail.card",
+                              "rideDetail.account",
                               "csv.avgFare",
                               "csv.cancelRate",
                             ].map((h) => (
@@ -3531,6 +3576,7 @@ export default function AnalyticsPage({
                               >
                                 ${d.cardEarnings.toFixed(2)}
                               </td>
+                              <td className="an-td">${d.accountEarnings.toFixed(2)}</td>
                               <td className="an-td">${d.avgFare.toFixed(2)}</td>
                               <td
                                 className={`an-td${d.cancelRate > 20 ? " red" : ""}`}
@@ -3541,6 +3587,11 @@ export default function AnalyticsPage({
                           ))}
                         </tbody>
                       </table>
+                    )}
+                    {driverStats.some((d) => d.accountEarnings > 0) && (
+                      <div style={{ fontSize: 12, color: "var(--c-text-2)", marginTop: 10, lineHeight: 1.5 }}>
+                        {t("analytics.accountColumnNote")}
+                      </div>
                     )}
                   </div>
 
@@ -3859,11 +3910,11 @@ export default function AnalyticsPage({
                                           {rideStatusLabel(r.status)}
                                         </span>
                                       </td>
-                                      <td
-                                        className="an-td"
-                                        style={{ textTransform: "capitalize" }}
-                                      >
-                                        {r.payment_method}
+                                      <td className="an-td">
+                                        <span style={{ textTransform: "capitalize" }}>{r.payment_method}</span>
+                                        {r.payment_method === "account" && r.account_name && (
+                                          <span style={{ color: "var(--c-text-2)" }}> · {r.account_name}</span>
+                                        )}
                                       </td>
                                       <td className="an-td">
                                         {r.receipt_number ? (
@@ -4180,6 +4231,59 @@ export default function AnalyticsPage({
                   )}
                 </>
               )}
+
+              {/* ═══ 1c. Account lane ═══
+                  Rides billed to a business account. Shown only when the
+                  period has some, so a company without accounts sees no
+                  change. What the businesses still owe on their statements
+                  arrives with statements (stage 6). */}
+              {!cashSettlementLoading && accountSettlement && accountSettlement.rides > 0 && (() => {
+                const a = accountSettlement;
+                const billed = a.fares + a.bookingFees + a.bookingFeeTax;
+                const owed = a.fee + a.feeTax + a.bookingFees + a.bookingFeeTax;
+                return (
+                  <>
+                    <div className="an-section-header" style={{ marginTop: 32 }}>
+                      <div className="an-section-title">{t("settle.accountRides")}</div>
+                    </div>
+                    <div className="an-scope-note" style={{ marginTop: -12, marginBottom: 16 }}>
+                      {t("settle.accountScope")}
+                    </div>
+                    <div className="an-set-hero" style={{ gridTemplateColumns: "1.5fr 1fr 1fr" }}>
+                      <div className="an-hero-card lead">
+                        <div className="an-hero-label">{t("settle.billedToBusinesses")}</div>
+                        <div className="an-hero-value">${billed.toFixed(2)}</div>
+                        <div className="an-hero-sub">
+                          {t("analytics.ridesCount", { count: a.rides })} ·{" "}
+                          {t("settle.faresPlusBookingFees", {
+                            fares: a.fares.toFixed(2),
+                            fees: (a.bookingFees + a.bookingFeeTax).toFixed(2),
+                          })}
+                        </div>
+                      </div>
+                      <div className="an-hero-card">
+                        <div className="an-hero-label">{t("settle.vellonFeeOnAccount")}</div>
+                        <div className="an-hero-value">${a.fee.toFixed(2)}</div>
+                        <div className="an-hero-sub">
+                          {periodPhrase}
+                          {a.feeTax > 0 && ` · ${t("settle.plusTax", { amount: a.feeTax.toFixed(2) })}`}
+                        </div>
+                      </div>
+                      <div className="an-hero-card">
+                        <div className="an-hero-label">{t("settle.owedToVellon")}</div>
+                        <div className="an-hero-value" style={{ color: "var(--c-amber-text)" }}>
+                          ${owed.toFixed(2)}
+                        </div>
+                        <div className="an-hero-sub">
+                          {t("settle.owedToVellonSub", {
+                            fees: (a.bookingFees + a.bookingFeeTax).toFixed(2),
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
 
               {/* ═══ 2. Needs attention (all-time, unresolved) ═══ */}
               <div className="an-section-header" style={{ marginTop: 32 }}>
@@ -5430,7 +5534,7 @@ export default function AnalyticsPage({
                     : "—",
                 ],
                 [t("analytics.col.payment"), payLabel(rideDetail.ride)],
-                ...(rideDetail.ride.payment_method === "card" && settlementRouteOf(rideDetail.ride)
+                ...(paidByCard(rideDetail.ride) && settlementRouteOf(rideDetail.ride)
                   ? ([
                       [
                         t("rideDetail.vellonFee"),
