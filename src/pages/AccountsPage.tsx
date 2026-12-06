@@ -8,6 +8,7 @@ import { formatPhoneDisplay } from "../lib/phone";
 import AccountStatements from "../components/AccountStatements";
 import AccountRides from "../components/AccountRides";
 import AccountApplication, { ApplicationLinkCard, type Application, type ApplicationSettings } from "../components/AccountApplication";
+import { CloseAccountDialog, ClosedOverview } from "../components/CloseAccount";
 
 // Business accounts, as the TAXI COMPANY sees them (mgcj-app
 // .claude/notes/business-accounts-design.md, §2). The business runs its own
@@ -21,8 +22,12 @@ import AccountApplication, { ApplicationLinkCard, type Application, type Applica
 interface Account {
   id: string;
   name: string;
-  status: "active" | "suspended";
+  // closed (mgcj-app 20261205060000): final; read-only here, statements and
+  // payments still work. Only close-business-account gets an account there.
+  status: "active" | "suspended" | "closed";
   created_at: string;
+  closed_at: string | null;
+  closed_by: string | null;
   // Under a business (mgcj-app 20261118010000): its name is the business's one
   // name (20261201020000), so a rename here renames it at every taxi company.
   business_id: string | null;
@@ -101,6 +106,9 @@ interface Props {
 // others change. Picking another account goes back to Overview.
 const TABS = ["overview", "rides", "people", "billing", "statements", "managers"] as const;
 type Tab = (typeof TABS)[number];
+// A closed account (business-account-close-design.md §7): read-only, so no
+// People, Billing or Managers to change; its rides and statements stay.
+const CLOSED_TABS: readonly Tab[] = ["overview", "rides", "statements"];
 
 /** ba_account_usage: this month's running total and the limits in force. */
 interface Usage {
@@ -166,6 +174,8 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [cardsActive, setCardsActive] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
+  const [showClosed, setShowClosed] = useState(false);
+  const [closing, setClosing] = useState(false);
   // Keyed by account, so another account's month never shows while this one loads.
   const [usageOf, setUsageOf] = useState<{ id: string; usage: Usage } | null>(null);
   const [usageVersion, setUsageVersion] = useState(0);
@@ -180,7 +190,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
       supabase
         .from("business_accounts")
         .select(
-          "id, name, status, created_at, business_id, billing_mode, company_monthly_limit_cents, manager_monthly_limit_cents, manager_ride_limit_cents, payment_terms, card_payment_method_id, card_state, card_exp_month, card_exp_year",
+          "id, name, status, created_at, closed_at, closed_by, business_id, billing_mode, company_monthly_limit_cents, manager_monthly_limit_cents, manager_ride_limit_cents, payment_terms, card_payment_method_id, card_state, card_exp_month, card_exp_year",
         )
         .order("name"),
       supabase.from("account_members").select("account_id").eq("status", "active"),
@@ -213,7 +223,9 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
       setAppSettings((st.data as ApplicationSettings | null) ?? null);
       setActiveCounts(counts);
       setOwingCents(owing);
-      setSelectedId((cur) => (cur && list.some((x) => x.id === cur) ? cur : (list[0]?.id ?? null)));
+      setSelectedId((cur) =>
+        cur && list.some((x) => x.id === cur) ? cur : (list.find((x) => x.status !== "closed")?.id ?? list[0]?.id ?? null),
+      );
     });
     return () => {
       alive = false;
@@ -274,6 +286,10 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
   }, [visible, selectedId, detailVersion]);
 
   const account = accounts?.find((a) => a.id === selectedId) ?? null;
+  const isClosed = account?.status === "closed";
+  const openAccounts = (accounts ?? []).filter((a) => a.status !== "closed");
+  const closedAccounts = (accounts ?? []).filter((a) => a.status === "closed");
+  const tabs: readonly Tab[] = isClosed ? CLOSED_TABS : TABS;
   const usage = usageOf && usageOf.id === selectedId ? usageOf.usage : null;
   const upcoming = upcomingOf && upcomingOf.id === selectedId ? upcomingOf.count : null;
   // The same conditions as the list's dot, worst first. Owing money is not an
@@ -436,6 +452,14 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
         .ac-btn-primary { background: var(--c-brand-fill); border-color: var(--c-brand-fill); color: var(--c-on-brand); }
         .ac-btn-primary:hover { background: var(--c-brand-fill-hover); }
         .ac-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .ac-btn-danger { background: var(--c-red-fill); border-color: var(--c-red-fill); color: #FFFFFF; }
+        .ac-btn-danger:hover { background: var(--c-red-fill); filter: brightness(0.92); }
+        .ac-btn-danger-text { color: var(--c-red); }
+        .ac-close-list { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+        .ac-close-list li { display: flex; gap: 10px; font-size: 13px; line-height: 1.45; }
+        .ac-close-note { font-size: 12px; color: var(--c-text-2); line-height: 1.5; padding: 10px 12px; background: var(--c-surface-alt); border-radius: 8px; margin-bottom: 16px; }
+        .ac-closed-rule { margin: 14px 16px 6px; border-top: 1px solid var(--c-border); }
+        .ac-closed-toggle { background: none; border: none; display: flex; align-items: center; gap: 6px; cursor: pointer; font-family: system-ui, sans-serif; text-align: left; width: 100%; padding-top: 4px; }
         .ac-linkbtn { background: none; border: none; padding: 0; color: var(--c-brand); font-size: 12px; font-weight: 600; cursor: pointer; font-family: system-ui, sans-serif; text-transform: none; letter-spacing: 0; }
         .ac-linkbtn.danger { color: var(--c-red); }
         .ac-input { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--c-border); background: var(--c-input); color: var(--c-text); font-size: 13px; font-family: system-ui, sans-serif; box-sizing: border-box; }
@@ -516,7 +540,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
           </>
         )}
         <div className="ac-panel-title">{t("accounts.title")}</div>
-        {(accounts ?? []).map((a) => (
+        {openAccounts.map((a) => (
           <button
             key={a.id}
             className={`ac-acct${a.id === selectedId && !selectedApp ? " on" : ""}`}
@@ -559,6 +583,45 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
             </span>
           </button>
         ))}
+        {closedAccounts.length > 0 && (
+          <>
+            <div className="ac-closed-rule" />
+            <button
+              className="ac-panel-title ac-closed-toggle"
+              aria-expanded={showClosed || isClosed}
+              onClick={() => setShowClosed((v) => !v)}
+            >
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true"
+                style={{ transform: showClosed || isClosed ? "none" : "rotate(-90deg)" }}>
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+              {t("accounts.close.listTitle", { count: closedAccounts.length })}
+            </button>
+            {(showClosed || isClosed) &&
+              closedAccounts.map((a) => (
+                <button
+                  key={a.id}
+                  className={`ac-acct${a.id === selectedId && !selectedApp ? " on" : ""}`}
+                  onClick={() => {
+                    setSelectedAppId(null);
+                    if (a.id !== selectedId) setTab("overview");
+                    setSelectedId(a.id);
+                    setRenaming(null);
+                    setManagerEmail(null);
+                    setSearch("");
+                  }}
+                >
+                  <span className="ac-acct-name">{a.name}</span>
+                  <span className="ac-acct-sub">
+                    <span className="ac-dot" style={{ background: "var(--c-text-3)" }} />
+                    {owingCents[a.id]
+                      ? t("accounts.close.listSubOwing", { amount: fmtMoney(owingCents[a.id]) })
+                      : t("accounts.close.listSub")}
+                  </span>
+                </button>
+              ))}
+          </>
+        )}
         {isAdmin &&
           (creating === null ? (
             <button className="ac-new" onClick={() => setCreating("")}>
@@ -653,12 +716,16 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                 {renaming !== null && account.business_id && (
                   <div className="ac-small" style={{ marginTop: 6 }}>{t("accounts.renameEverywhere")}</div>
                 )}
-                <div className="ac-sub">{t("accounts.created", { date: fmtDate(account.created_at) })}</div>
+                <div className="ac-sub">
+                  {t("accounts.created", { date: fmtDate(account.created_at) })}
+                  {isClosed && account.closed_at && <> · {t("accounts.close.closedOn", { date: fmtDate(account.closed_at) })}</>}
+                </div>
+                {isClosed && <div className="ac-small" style={{ marginTop: 6 }}>{t("accounts.close.readOnly")}</div>}
                 {account.status === "suspended" && (
                   <div className="ac-small" style={{ marginTop: 6, color: "var(--c-red)" }}>{t("accounts.suspendNote")}</div>
                 )}
               </div>
-              {renaming === null && (
+              {renaming === null && !isClosed && (
                 <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                   <div className="ac-seg" role="group" aria-label={t("accounts.statusTitle")}>
                     <button
@@ -681,12 +748,17 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                       {t("accounts.rename")}
                     </button>
                   )}
+                  {isAdmin && (
+                    <button className="ac-btn ac-btn-danger-text" onClick={() => setClosing(true)}>
+                      {t("accounts.close.button")}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
             <div className="ac-tabs" role="tablist" aria-label={account.name}>
-              {TABS.map((k) => (
+              {tabs.map((k) => (
                 <button
                   key={k}
                   role="tab"
@@ -704,7 +776,19 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
               ))}
             </div>
 
-            {tab === "overview" && (
+            {tab === "overview" && isClosed && (
+              <ClosedOverview
+                key={account.id}
+                accountId={account.id}
+                closedAt={account.closed_at ?? account.created_at}
+                closedBy={account.closed_by}
+                owingCents={owingCents[account.id] ?? 0}
+                onOpenStatements={() => setTab("statements")}
+                onOpenRides={() => setTab("rides")}
+              />
+            )}
+
+            {tab === "overview" && !isClosed && (
               <AccountOverview
                 account={account}
                 alert={alert}
@@ -721,7 +805,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
               <AccountRides key={account.id} accountId={account.id} accountName={account.name} companyName={companyName} />
             )}
 
-            {tab === "people" && (
+            {tab === "people" && !isClosed && (
               <div style={{ maxWidth: 820 }}>
                 <div className="ac-card">
                   <div className="ac-card-label">
@@ -784,7 +868,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
               </div>
             )}
 
-            {tab === "billing" && (
+            {tab === "billing" && !isClosed && (
               <BillingCard
                 key={account.id}
                 account={account}
@@ -798,6 +882,25 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
               />
             )}
 
+            {closing && (
+              <CloseAccountDialog
+                accountId={account.id}
+                accountName={account.name}
+                onClose={() => setClosing(false)}
+                onOpenRide={() => {
+                  setClosing(false);
+                  setTab("rides");
+                }}
+                onClosed={() => {
+                  setClosing(false);
+                  setTab("overview");
+                  setShowClosed(true);
+                  setListVersion((v) => v + 1);
+                  setDetailVersion((v) => v + 1);
+                }}
+              />
+            )}
+
             {tab === "statements" && (
               <div style={{ maxWidth: 820 }}>
                 {account.billing_mode ? (
@@ -805,7 +908,8 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
                     key={account.id}
                     accountId={account.id}
                     isAdmin={isAdmin}
-                    usage={usage}
+                    usage={isClosed ? null : usage}
+                    closed={isClosed}
                     onChanged={() => setListVersion((v) => v + 1)}
                   />
                 ) : (
@@ -816,7 +920,7 @@ export default function AccountsPage({ companyId, isAdmin, visible, onPendingApp
               </div>
             )}
 
-            {tab === "managers" && (
+            {tab === "managers" && !isClosed && (
               <div style={{ maxWidth: 640 }}>
                 <div className="ac-card">
                   <div className="ac-card-label">

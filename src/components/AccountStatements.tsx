@@ -269,10 +269,13 @@ export default function AccountStatements({
   accountId,
   isAdmin,
   usage,
+  closed = false,
   onChanged,
 }: {
   accountId: string;
   isAdmin: boolean;
+  /** A closed account: every ride is on a statement, nothing more is coming. */
+  closed?: boolean;
   /** This month's running total (ba_account_usage), shown as the first row. */
   usage: { month: string; used_cents: number } | null;
   /** The balance moved: the account list's "owing" needs a reload. */
@@ -390,7 +393,7 @@ export default function AccountStatements({
           </div>
         ))
       )}
-      <div className="ac-small" style={{ marginTop: 8 }}>{t("accounts.statementsNote")}</div>
+      <div className="ac-small" style={{ marginTop: 8 }}>{t(closed ? "accounts.close.statementsNote" : "accounts.statementsNote")}</div>
 
       {paying && (
         <PaymentDialog
