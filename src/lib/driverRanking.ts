@@ -93,6 +93,8 @@ export interface RankRide {
   allow_larger_vehicle?: boolean | null;
   declined_by?: string[] | null;
   driver_id?: string | null;
+  // 'delivery' lists only drivers who take deliveries (below).
+  service_type?: string | null;
 }
 
 export interface RankInput {
@@ -146,6 +148,11 @@ export function rankDrivers(input: RankInput): { soon: boolean; ranked: RankedDr
 
   const pool = drivers.filter((d) => {
     if (!accountUsable(d)) return false;
+    // A delivery: only drivers the company allows AND who opted in
+    // (drivers.accepts_deliveries, generated). Hidden, not demoted: the
+    // server refuses anyone else outright (Victor, 2026-12-07; mgcj-app
+    // 20261207010000 guard_delivery_driver).
+    if (ride.service_type === "delivery" && d.accepts_deliveries !== true) return false;
     // An immediate ride can only go to someone working right now. A scheduled
     // one can go to anyone on the roster: release decides later whether they
     // turned up (mgcj-app scheduled-release, releaseAssignedRide).
@@ -159,7 +166,9 @@ export function rankDrivers(input: RankInput): { soon: boolean; ranked: RankedDr
     const issues: Issue[] = [];
     if (clash) issues.push("clash");
     if (declined.has(d.id)) issues.push("declined");
-    if (!driverFitsClass(d, cls, !!ride.requires_wheelchair, ride.allow_larger_vehicle === true)) {
+    // A delivery has no class or accessibility needs: eligibility is the pool filter above.
+    if (ride.service_type !== "delivery" &&
+        !driverFitsClass(d, cls, !!ride.requires_wheelchair, ride.allow_larger_vehicle === true)) {
       issues.push("vehicle");
     }
     // A quiet heartbeat is NOT an issue (2026-10-23): it means the app is in

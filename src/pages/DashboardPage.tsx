@@ -49,6 +49,7 @@ import { canOfferRefund, paidByCard, settlementFigures, settlementRouteOf } from
 import RefundRideModal from "../components/RefundRideModal";
 import AppLinkModal from "../components/AppLinkModal";
 import DriverPicker from "../components/DriverPicker";
+import DeliveryDetails from "../components/DeliveryDetails";
 import Icon from "../components/Icon";
 import { driverOptionLabel } from "../lib/driverPickerText";
 import { rankDrivers, type RankedDriver } from "../lib/driverRanking";
@@ -56,8 +57,11 @@ import { mapsScriptUrl } from "../lib/googleMaps";
 import { priceTrip } from "../lib/priceTrip";
 import { computePath, cutAt, loadStoredRoute, pickupLeg } from "../lib/rideRoute";
 import {
-  QUOTE_MARGIN_MS, QUOTE_REFRESH_MS, quotedFare, requestFareQuote, sameTrip, type HeldFareQuote,
+  QUOTE_MARGIN_MS, QUOTE_REFRESH_MS, quotedFare, quotedSizeFare, requestFareQuote, sameTrip, type HeldFareQuote,
 } from "../lib/fareQuote";
+import {
+  ITEM_SIZES, RIDE_DELIVERY_COLUMNS, courierErrorKey, type ItemSize, type RideDelivery,
+} from "../lib/courier";
 import { useTheme } from "../theme/ThemeContext";
 import { mapStyle } from "../theme/tokens";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM, type CompanyFrame } from "../lib/serviceAreaFraming";
@@ -1402,6 +1406,26 @@ function AccountBadge({ name }: { name: string }) {
   );
 }
 
+// A delivery on a ride card: package glyph + size (courier, slice 4). Reuses
+// the account badge's chip so a card carries one consistent kind of tag.
+function DeliveryBadge({ ride }: { ride: { delivery?: { item_size?: string } | null } }) {
+  const { t } = useTranslation();
+  const size = ride.delivery?.item_size;
+  return (
+    <span className="db-acct-badge" title={t("courier.serviceDelivery")}>
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 8 12 3 3 8v8l9 5 9-5V8Z" />
+        <path d="m3 8 9 5 9-5" />
+        <path d="M12 13v8" />
+      </svg>
+      <span className="db-acct-badge-name">
+        {t("courier.serviceDelivery")}
+        {size ? ` · ${t(`courier.size.${size}`)}` : ""}
+      </span>
+    </span>
+  );
+}
+
 function ScheduledRideCard({
   ride,
   accountName,
@@ -1440,6 +1464,7 @@ function ScheduledRideCard({
       <div className="db-ride-name">
         {(ride as any).passenger?.name ?? t("dispatch.unknownPassenger")}
         {accountName && <AccountBadge name={accountName} />}
+        {ride.service_type === "delivery" && <DeliveryBadge ride={ride} />}
       </div>
       <div className="db-ride-route">
         {ride.pickup_address} → {ride.dropoff_address}
@@ -1949,6 +1974,24 @@ export default function DashboardPage({
   // A requirement, not a tier, and never priced — there is no surcharge for
   // accessible service anywhere in this system (20261005010000).
   const [bookWheelchair, setBookWheelchair] = useState(false);
+  // Courier (mgcj-app courier-design.md, slice 4). The Ride | Delivery switch
+  // shows only while the company has courier on (read when the form opens).
+  // A delivery is cash, Standard, no class / wheelchair / discount / account;
+  // the sender (the caller) chooses whether a PIN is needed at handover.
+  const [courierEnabled, setCourierEnabled] = useState(false);
+  const [bookService, setBookService] = useState<"ride" | "delivery">("ride");
+  const isDelivery = bookService === "delivery";
+  const [bookItemDesc, setBookItemDesc] = useState("");
+  const [bookItemSize, setBookItemSize] = useState<ItemSize | "">("");
+  const [bookHandling, setBookHandling] = useState("");
+  const [bookRecipientName, setBookRecipientName] = useState("");
+  const recipientField = usePhoneField();
+  const [bookPickupContactName, setBookPickupContactName] = useState("");
+  const pickupContactField = usePhoneField();
+  const [bookPin, setBookPin] = useState(true);
+  const [bookProhibitedAck, setBookProhibitedAck] = useState(false);
+  // Why quote-fare refused a delivery (courier_off, no_price), for the message.
+  const [bookQuoteRefusal, setBookQuoteRefusal] = useState<string | null>(null);
   // The locked quote behind the price on the form (lib/fareQuote.ts). The ref
   // is what submit reads; the state re-prices the class and the fee preview.
   const [bookFareQuote, setBookFareQuote] = useState<HeldFareQuote | null>(null);
@@ -2568,6 +2611,28 @@ export default function DashboardPage({
     if (bookingOpen) fetchDiscountCodes();
   }, [bookingOpen]);
 
+  // Courier on/off, read each time the form opens (an admin may have just
+  // switched it in Settings). Its own query: on a project without the courier
+  // migration it errors, and that must only mean "no delivery switch".
+  useEffect(() => {
+    if (!bookingOpen || !profile?.company_id) return;
+    let cancelled = false;
+    void supabase
+      .from("companies")
+      .select("courier_enabled")
+      .eq("id", profile.company_id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        const on = !error && (data as { courier_enabled?: boolean } | null)?.courier_enabled === true;
+        setCourierEnabled(on);
+        if (!on) setBookService("ride");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookingOpen, profile?.company_id]);
+
   async function fetchDiscountCodes() {
     if (!profile?.company_id) return;
     const { data } = await supabase
@@ -2661,6 +2726,42 @@ export default function DashboardPage({
     return map;
   }
 
+  /** Open a ride's detail by id: from the board, or fetched (a delivery's
+   *  linked return ride may be older than the board's 150). */
+  async function openRideById(id: string) {
+    const onBoard = rides.find((r) => r.id === id);
+    if (onBoard) {
+      setRideDetail(onBoard);
+      return;
+    }
+    const { data } = await supabase.from("rides").select("*").eq("id", id).maybeSingle();
+    if (!data) return;
+    const [profileMap, deliveryMap] = await Promise.all([
+      batchProfiles([data.passenger_id, data.driver_id].filter(Boolean)),
+      fetchDeliveries([data]),
+    ]);
+    setRideDetail({
+      ...data,
+      delivery: deliveryMap.get(data.id) ?? null,
+      passenger: profileMap.get(data.passenger_id) ?? null,
+      driver: data.driver_id ? { profile: profileMap.get(data.driver_id) ?? null } : null,
+    } as Ride);
+  }
+
+  /** Courier: each delivery's ride_deliveries row, by ride id. Queried only
+   *  when there is a delivery, so a project without the courier tables never
+   *  sees the call. A failure leaves `delivery` unset (the panel says
+   *  loading) rather than breaking the board. */
+  async function fetchDeliveries(rows: any[]): Promise<Map<string, RideDelivery>> {
+    const ids = rows.filter((r) => r.service_type === "delivery").map((r) => r.id);
+    const map = new Map<string, RideDelivery>();
+    if (ids.length === 0) return map;
+    const { data, error } = await supabase.from("ride_deliveries").select(RIDE_DELIVERY_COLUMNS).in("ride_id", ids);
+    if (error) console.error("[fetchDeliveries]", error.message);
+    ((data ?? []) as unknown as RideDelivery[]).forEach((d) => map.set(d.ride_id, d));
+    return map;
+  }
+
   async function fetchRides() {
     const { data } = await supabase
       .from("rides")
@@ -2671,9 +2772,13 @@ export default function DashboardPage({
     if (!data) return;
     const passengerIds = data.map((r: any) => r.passenger_id).filter(Boolean);
     const driverIds = data.map((r: any) => r.driver_id).filter(Boolean);
-    const profileMap = await batchProfiles([...passengerIds, ...driverIds]);
+    const [profileMap, deliveryMap] = await Promise.all([
+      batchProfiles([...passengerIds, ...driverIds]),
+      fetchDeliveries(data),
+    ]);
     const enriched = data.map((ride: any) => ({
       ...ride,
+      delivery: deliveryMap.get(ride.id) ?? null,
       passenger: profileMap.get(ride.passenger_id) ?? null,
       driver: ride.driver_id
         ? { profile: profileMap.get(ride.driver_id) ?? null }
@@ -3482,9 +3587,16 @@ export default function DashboardPage({
         setBookFareLoading(true);
         setBookFareError(false);
       }
-      const q = await requestFareQuote(pickup, dropoff);
+      let refusal: string | null = null;
+      const q = await requestFareQuote(pickup, dropoff, undefined, undefined, {
+        serviceType: bookService,
+        onRefusal: (r) => { refusal = r; },
+      });
       if (cancelled) return;
-      if (first) setBookFareLoading(false);
+      if (first) {
+        setBookFareLoading(false);
+        setBookQuoteRefusal(refusal);
+      }
       if (!q) {
         // A failed refresh keeps the quote on screen; submit renews it.
         if (first) {
@@ -3505,16 +3617,38 @@ export default function DashboardPage({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [bookingOpen, bookPickupCoords, bookDropoffCoords]);
+  }, [bookingOpen, bookPickupCoords, bookDropoffCoords, bookService]);
 
   useEffect(() => {
     // The selected class's fare, straight from the quote (it prices every
     // class at once): switching class makes no call. Pre-discount and
     // unrounded; cash is rounded once, on fare + booking fee (bookQuote).
     if (!bookFareQuote) return;
+    if ((bookFareQuote.service_type ?? "ride") !== bookService) return;
     setBookFareError(false);
-    setBookBaseFare(quotedFare(bookFareQuote, bookVehicleClassId || null));
-  }, [bookFareQuote, bookVehicleClassId]);
+    // A delivery's fare is its size's; no size picked yet = no price yet.
+    setBookBaseFare(
+      bookService === "delivery"
+        ? bookItemSize ? quotedSizeFare(bookFareQuote, bookItemSize) : null
+        : quotedFare(bookFareQuote, bookVehicleClassId || null),
+    );
+  }, [bookFareQuote, bookVehicleClassId, bookService, bookItemSize]);
+
+  useEffect(() => {
+    // Switching Ride | Delivery: the other service's quote and price are not
+    // this one's. A delivery drops what it cannot have (no discount, class,
+    // wheelchair or account).
+    bookFareQuoteRef.current = null;
+    setBookFareQuote(null);
+    setBookBaseFare(null);
+    setBookQuoteRefusal(null);
+    if (bookService === "delivery") {
+      setBookDiscountCode("");
+      setBookVehicleClassId("");
+      setBookWheelchair(false);
+      setBookBillTo("cash");
+    }
+  }, [bookService]);
 
   useEffect(() => {
     // A recalculated trip price replaces whatever is in the box, as it always
@@ -3544,7 +3678,10 @@ export default function DashboardPage({
     if (!profile.company_id || !bookPickupCoords || !Number.isFinite(fare) || fare <= 0) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const { data, error } = await supabase
+      // No discounts on a delivery (mgcj-app 20261207000000): only the fee.
+      const { data, error } = bookService === "delivery"
+        ? { data: null, error: null }
+        : await supabase
         .rpc("compute_discount_for_booking", {
           // No profile yet (a new number): nobody to have a student discount,
           // so the all-zero id prices the code alone.
@@ -3566,6 +3703,9 @@ export default function DashboardPage({
         p_fares: [discounted],
         p_pickup_lat: bookPickupCoords.lat,
         p_pickup_lng: bookPickupCoords.lng,
+        // Sent only for a delivery (the courier fee, never waived by an
+        // area); a ride's call stays the four-argument one.
+        ...(bookService === "delivery" ? { p_service_type: "delivery" } : {}),
       });
       if (cancelled) return;
       const quote = Array.isArray(q) ? (q[0] as { booking_fee: number; cash_total: number } | null) : null;
@@ -3585,7 +3725,7 @@ export default function DashboardPage({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [bookFare, bookBaseFare, bookCustom, bookDiscountCode, bookPassengerId, bookPickupCoords, bookFareQuote, profile.company_id, t]);
+  }, [bookFare, bookBaseFare, bookCustom, bookDiscountCode, bookPassengerId, bookPickupCoords, bookFareQuote, bookService, profile.company_id, t]);
 
   useEffect(() => {
     // Fetches the distance for the current pickup/dropoff unconditionally
@@ -3609,6 +3749,10 @@ export default function DashboardPage({
     };
   }, [editPickupCoords, editDropoffCoords]);
 
+  // Courier: the delivery being edited (null for a ride), so its preview is
+  // priced on the courier tariff by size, as edit-ride saves it.
+  const editDeliveryId = editingRide && rideDetail?.service_type === "delivery" ? rideDetail.id : null;
+
   useEffect(() => {
     // Recalculates the fare when the dispatcher changed the pickup/dropoff,
     // or explicitly picked a different vehicle class — but not on the
@@ -3627,6 +3771,7 @@ export default function DashboardPage({
       metres: editDistanceMetres,
       vehicleClassId: editVehicleClassId || null,
       paymentMethod: editPayment,
+      deliveryRideId: editDeliveryId,
     }).then((fare) => {
       if (cancelled) return;
       setEditFareLoading(false);
@@ -3639,7 +3784,7 @@ export default function DashboardPage({
     return () => {
       cancelled = true;
     };
-  }, [editDistanceMetres, editAddressChanged, editVehicleClassTouched, editVehicleClassId, editPayment, editPickupCoords, editDropoffCoords, profile.company_id]);
+  }, [editDistanceMetres, editAddressChanged, editVehicleClassTouched, editVehicleClassId, editPayment, editPickupCoords, editDropoffCoords, profile.company_id, editDeliveryId]);
 
   // One definition of "close the booking modal", shared by Cancel and Escape.
   // They were a copy of each other for about a minute, which is how a Cancel
@@ -3648,7 +3793,7 @@ export default function DashboardPage({
   // whole reason this field's copy differs from the app's.
   // ── Booking on a business account ──────────────────────────────
   const bookAccount =
-    bookBillTo !== "cash" ? bookAccounts.find((a) => a.account_id === bookBillTo) ?? null : null;
+    bookBillTo !== "cash" && !isDelivery ? bookAccounts.find((a) => a.account_id === bookBillTo) ?? null : null;
   const bookAccountTrip =
     bookAccount && bookPassengerId && bookPickupCoords && bookDropoffCoords
       ? {
@@ -3841,8 +3986,20 @@ export default function DashboardPage({
     setBookPassengerAccount(null);
     setBookAccounts([]);
     setBookBillTo("cash");
+    setBookService("ride");
+    setBookItemDesc("");
+    setBookItemSize("");
+    setBookHandling("");
+    setBookRecipientName("");
+    recipientField.clear();
+    setBookPickupContactName("");
+    pickupContactField.clear();
+    setBookPin(true);
+    setBookProhibitedAck(false);
+    setBookQuoteRefusal(null);
     // `bookField` itself is a fresh object every render; `clear` is the only
-    // part of it this touches and it is stable.
+    // part of it this touches and it is stable (the same for the two below).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookField.clear]);
 
   // Escape closes whichever modal is open. Two rules:
@@ -3902,6 +4059,17 @@ export default function DashboardPage({
     setBookBillTo("cash");
     setBookAccountQuote(null);
     setBookAccountQuoteError(null);
+    setBookService("ride");
+    setBookItemDesc("");
+    setBookItemSize("");
+    setBookHandling("");
+    setBookRecipientName("");
+    recipientField.clear();
+    setBookPickupContactName("");
+    pickupContactField.clear();
+    setBookPin(true);
+    setBookProhibitedAck(false);
+    setBookQuoteRefusal(null);
   }
 
   async function createManualBooking(e: React.FormEvent) {
@@ -3935,9 +4103,19 @@ export default function DashboardPage({
         if (!confirm(t("dispatch.confirmMismatch", { reason }))) return;
       }
     }
-    if (bookBillTo !== "cash") {
+    if (bookBillTo !== "cash" && !isDelivery) {
       await createAccountBooking();
       return;
+    }
+    if (isDelivery) {
+      // The database checks all of this too (ride_deliveries CHECKs,
+      // book_delivery); here it becomes a sentence before anything is made.
+      if (!bookItemSize) return setBookError(t("courier.errSize"));
+      if (!bookItemDesc.trim()) return setBookError(t("courier.errItem"));
+      if (!bookRecipientName.trim()) return setBookError(t("courier.errRecipientName"));
+      if (!recipientField.e164) return setBookError(t("courier.errPhone"));
+      if (pickupContactField.national.trim() && !pickupContactField.e164) return setBookError(t("courier.errPhone"));
+      if (!bookProhibitedAck) return setBookError(t("courier.errProhibitedAck"));
     }
     if (bookCustom) {
       const custom = parseFloat(bookFare);
@@ -4053,6 +4231,7 @@ export default function DashboardPage({
       // as before and is priced again at completion.
       let quote = bookFareQuoteRef.current;
       if (quote && !sameTrip(quote, bookPickupCoords, bookDropoffCoords)) quote = null;
+      if (quote && (quote.service_type ?? "ride") !== bookService) quote = null;
       if (bookCustom) {
         // A custom price rides on its own quote and is written at insert.
         // It used to be set by an edit-ride call after the insert, which an
@@ -4061,25 +4240,34 @@ export default function DashboardPage({
         quote = await requestFareQuote(bookPickupCoords, bookDropoffCoords, undefined, {
           fare: parseFloat(bookFare),
           reason: bookCustomReason.trim(),
-        });
+        }, { serviceType: bookService });
         if (!quote) {
           setBookError(t("booking.customQuoteFailed"));
           setBookLoading(false);
           return;
         }
       } else if (quote && quote.expiresAt - Date.now() < QUOTE_MARGIN_MS) {
-        quote = await requestFareQuote(quote.pickup, quote.dropoff, quote.quote_id);
+        quote = await requestFareQuote(quote.pickup, quote.dropoff, quote.quote_id, undefined, { serviceType: bookService });
         if (quote) {
           bookFareQuoteRef.current = quote;
           setBookFareQuote(quote);
         }
+      }
+      // A delivery is never booked without a quote: nothing else prices it
+      // by size (apply_fare_quote refuses fare_quote_invalid:required).
+      if (isDelivery && !quote) {
+        setBookError(t(bookQuoteRefusal === "no_price" ? "courier.errNoRates" : bookQuoteRefusal === "courier_off" ? "courier.errDisabled" : "courier.errQuote"));
+        setBookLoading(false);
+        return;
       }
       // The pre-discount fare: the quote's usual price, or the custom one.
       // The discount is applied here, once (the trigger applies the same).
       const baseFare = bookCustom
         ? parseFloat(bookFare) || null
         : quote
-          ? quotedFare(quote, bookVehicleClassId || null)
+          ? isDelivery
+            ? quotedSizeFare(quote, bookItemSize)
+            : quotedFare(quote, bookVehicleClassId || null)
           : bookBaseFare;
       let finalFare = baseFare;
       let preDiscountFare: number | null = null;
@@ -4087,7 +4275,8 @@ export default function DashboardPage({
       let discountType: string | null = null;
       let discountCodeId: string | null = null;
 
-      if (baseFare != null && baseFare > 0) {
+      // No discounts on deliveries (mgcj-app 20261207000000).
+      if (baseFare != null && baseFare > 0 && !isDelivery) {
         const { data: discountRaw, error: discountError } = await supabase
           .rpc("compute_discount_for_booking", {
             p_user_id: passengerProfile.id,
@@ -4159,15 +4348,48 @@ export default function DashboardPage({
         rideData.driver_id = bookDriver;
         rideData.status = bookScheduled ? "scheduled" : "offered";
       }
-      const { data: inserted, error } = await supabase
-        .from("rides")
-        .insert(rideData)
-        .select("id")
-        .single();
+      let inserted: { id: string } | null = null;
+      let error: { message: string } | null = null;
+      if (isDelivery) {
+        // One call writes the ride and its details (book_delivery); the price
+        // comes from the quote by size, never a discount, no class.
+        for (const k of ["pre_discount_fare", "discount_amount", "discount_type", "discount_code_id"]) delete rideData[k];
+        rideData.vehicle_class_id = null;
+        rideData.requires_wheelchair = false;
+        const res = await supabase.rpc("book_delivery", {
+          ride: rideData,
+          delivery: {
+            item_description: bookItemDesc.trim(),
+            item_size: bookItemSize,
+            handling_notes: bookHandling.trim() || null,
+            pickup_contact_name: bookPickupContactName.trim() || null,
+            pickup_contact_phone: pickupContactField.e164 || null,
+            recipient_name: bookRecipientName.trim(),
+            recipient_phone: recipientField.e164,
+            proof_mode: bookPin ? "pin" : "none",
+            prohibited_ack: bookProhibitedAck,
+          },
+        });
+        inserted = (res.data as { id: string } | null) ?? null;
+        error = res.error;
+      } else {
+        const res = await supabase
+          .from("rides")
+          .insert(rideData)
+          .select("id")
+          .single();
+        inserted = res.data;
+        error = res.error;
+      }
       if (error) {
         // Drivers who ride: the guard_own_ride trigger refuses a ride given to
         // a driver account of its own passenger's person.
-        setBookError(/\bown_ride\b/.test(error.message) ? t("dispatch.ownRide") : error.message);
+        const courierKey = isDelivery ? courierErrorKey(error.message) : null;
+        setBookError(
+          /\bown_ride\b/.test(error.message) ? t("dispatch.ownRide")
+          : courierKey ? t(courierKey)
+          : error.message,
+        );
         setBookLoading(false);
         return;
       }
@@ -4264,6 +4486,13 @@ export default function DashboardPage({
       // their accounts). A refusal, not a confirmable warning.
       if (res.status === 409 && body.error === "own_ride") {
         alert(t("dispatch.ownRide"));
+        setAssigningRide(null);
+        return;
+      }
+      // Courier: a driver not allowed deliveries, or who opted out. A refusal
+      // (Victor, 2026-12-07); the picker hides them, so this is a stale list.
+      if (res.status === 409 && body.error === "delivery_driver_ineligible") {
+        alert(t("courier.errDriverIneligible"));
         setAssigningRide(null);
         return;
       }
@@ -4848,10 +5077,14 @@ export default function DashboardPage({
         setRefLookup(null);
         return;
       }
-      const profileMap = await batchProfiles([data.passenger_id, data.driver_id].filter(Boolean));
+      const [profileMap, deliveryMap] = await Promise.all([
+        batchProfiles([data.passenger_id, data.driver_id].filter(Boolean)),
+        fetchDeliveries([data]),
+      ]);
       if (cancelled) return;
       setRefLookup({
         ...data,
+        delivery: deliveryMap.get(data.id) ?? null,
         passenger: profileMap.get(data.passenger_id) ?? null,
         driver: data.driver_id ? { profile: profileMap.get(data.driver_id) ?? null } : null,
       } as Ride);
@@ -4884,6 +5117,7 @@ export default function DashboardPage({
       <div className="db-ride-name">
         {(ride as any).passenger?.name ?? t("common.unknown")}
         {rideAccountName(ride) && <AccountBadge name={rideAccountName(ride)!} />}
+        {ride.service_type === "delivery" && <DeliveryBadge ride={ride} />}
       </div>
       <div className="db-ride-route">
         {ride.pickup_address} → {ride.dropoff_address}
@@ -4934,6 +5168,7 @@ export default function DashboardPage({
       scheduled_at: bookScheduled ? fromDateTimeLocal(bookScheduled).toISOString() : null,
       vehicle_class_id: bookVehicleClassId || null,
       requires_wheelchair: bookWheelchair,
+      service_type: bookService,
     },
     drivers,
     busyDriverIds,
@@ -5848,7 +6083,7 @@ export default function DashboardPage({
             style={{ display: showSettings ? "flex" : "none" }}
           >
             {profile.company_id && (
-              <SettingsPage companyId={profile.company_id} adminId={profile.id} isAdmin={isAdmin} />
+              <SettingsPage companyId={profile.company_id} adminId={profile.id} isAdmin={isAdmin} drivers={drivers} />
             )}
           </div>
 
@@ -6049,6 +6284,7 @@ export default function DashboardPage({
                         <div className="db-ride-name">
                           {(ride as any).passenger?.name ?? t("dispatch.unknownPassenger")}
                           {rideAccountName(ride) && <AccountBadge name={rideAccountName(ride)!} />}
+                          {ride.service_type === "delivery" && <DeliveryBadge ride={ride} />}
                         </div>
                         <div className="db-ride-route">
                           {ride.pickup_address} → {ride.dropoff_address}
@@ -6787,6 +7023,17 @@ export default function DashboardPage({
                       </div>
                     </div>
 
+                    {rd.service_type === "delivery" && (
+                      <DeliveryDetails
+                        key={rd.id}
+                        rideId={rd.id}
+                        delivery={rd.delivery}
+                        companyId={profile.company_id!}
+                        dispatcherId={profile.id}
+                        onOpenRide={openRideById}
+                      />
+                    )}
+
                     {/* Fare / payment */}
                     <div className="db-live-chips">
                       <span className="db-live-chip">
@@ -6861,8 +7108,26 @@ export default function DashboardPage({
               onSubmit={createManualBooking}
               style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
+              {courierEnabled && (
+                <div className="db-billto" role="radiogroup" aria-label={t("courier.serviceType")}>
+                  {(["ride", "delivery"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="radio"
+                      aria-checked={bookService === k}
+                      className={bookService === k ? "on" : ""}
+                      onClick={() => setBookService(k)}
+                    >
+                      {k === "ride" ? t("courier.serviceRide") : `📦 ${t("courier.serviceDelivery")}`}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div>
-                <label className="db-modal-label">{t("booking.passengerPhone")}</label>
+                <label className="db-modal-label">
+                  {isDelivery ? t("courier.senderPhone") : t("booking.passengerPhone")}
+                </label>
                 <PhoneInput
                   field={bookField}
                   variant="modal"
@@ -7013,9 +7278,94 @@ export default function DashboardPage({
                   </span>
                 )}
               </div>
+              {isDelivery && (
+                <>
+                  <div>
+                    <label className="db-modal-label">{t("courier.itemSize")}</label>
+                    <div className="db-billto" role="radiogroup" aria-label={t("courier.itemSize")}>
+                      {ITEM_SIZES.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          role="radio"
+                          aria-checked={bookItemSize === sz}
+                          className={bookItemSize === sz ? "on" : ""}
+                          onClick={() => setBookItemSize(sz)}
+                        >
+                          {t(`courier.size.${sz}`)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="db-modal-label">{t("courier.item")}</label>
+                    <input
+                      className="db-modal-input"
+                      placeholder={t("courier.itemPlaceholder")}
+                      maxLength={200}
+                      value={bookItemDesc}
+                      onChange={(e) => setBookItemDesc(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="db-modal-label">{t("courier.handling")}</label>
+                    <input
+                      className="db-modal-input"
+                      placeholder={t("courier.handlingPlaceholder")}
+                      maxLength={500}
+                      value={bookHandling}
+                      onChange={(e) => setBookHandling(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="db-modal-label">{t("courier.recipientName")}</label>
+                    <input
+                      className="db-modal-input"
+                      maxLength={100}
+                      value={bookRecipientName}
+                      onChange={(e) => setBookRecipientName(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="db-modal-label">{t("courier.recipientPhone")}</label>
+                    <PhoneInput field={recipientField} variant="modal" />
+                  </div>
+                  <div>
+                    <label className="db-modal-label">
+                      {t("courier.pickupContact")}
+                      <span style={{ fontSize: 10, color: "var(--c-text-2)", fontWeight: 400, marginLeft: 6, textTransform: "none", letterSpacing: 0 }}>
+                        {t("courier.pickupContactHint")}
+                      </span>
+                    </label>
+                    <input
+                      className="db-modal-input"
+                      placeholder={t("courier.pickupContactName")}
+                      maxLength={100}
+                      value={bookPickupContactName}
+                      onChange={(e) => setBookPickupContactName(e.target.value)}
+                      style={{ marginBottom: 6 }}
+                    />
+                    <PhoneInput field={pickupContactField} variant="modal" />
+                  </div>
+                  <label className="db-access-toggle">
+                    <input type="checkbox" checked={bookPin} onChange={(e) => setBookPin(e.target.checked)} />
+                    <span>{t("courier.pinAtDelivery")}</span>
+                    <span className="db-access-hint">{t("courier.pinAtDeliveryHint")}</span>
+                  </label>
+                  <label className="db-access-toggle">
+                    <input
+                      type="checkbox"
+                      checked={bookProhibitedAck}
+                      onChange={(e) => setBookProhibitedAck(e.target.checked)}
+                    />
+                    <span>{t("courier.prohibitedAck")}</span>
+                    <span className="db-access-hint">{t("courier.prohibitedAckHint")}</span>
+                  </label>
+                </>
+              )}
               {/* Bill to: only for a passenger on a business account, the
                   account listed first, never pre-selected (Victor 2026-12-01). */}
-              {bookPassengerRegistered && bookAccounts.length > 0 && (
+              {bookPassengerRegistered && bookAccounts.length > 0 && !isDelivery && (
                 <div>
                   <label className="db-modal-label">{t("booking.billTo")}</label>
                   <div className="db-billto" role="radiogroup" aria-label={t("booking.billTo")}>
@@ -7145,9 +7495,16 @@ export default function DashboardPage({
                       <span>${bookQuote.pays.toFixed(2)}</span>
                     </div>
                   )}
+                  {isDelivery && !bookItemSize && !bookFareError && (
+                    <div style={{ fontSize: 11, color: "var(--c-text-2)", marginTop: 4 }}>
+                      {t("courier.pickSizeForPrice")}
+                    </div>
+                  )}
                   {bookFareError && (
                     <div style={{ fontSize: 11, color: "var(--c-amber-text)", marginTop: 4 }}>
-                      {t("booking.noPrice")}
+                      {isDelivery && bookQuoteRefusal === "no_price" ? t("courier.errNoRates")
+                        : isDelivery && bookQuoteRefusal === "courier_off" ? t("courier.errDisabled")
+                        : t("booking.noPrice")}
                     </div>
                   )}
                   <button
@@ -7168,7 +7525,7 @@ export default function DashboardPage({
                   </button>
                 </div>
               )}
-              {vehicleClasses.length > 1 && (
+              {vehicleClasses.length > 1 && !isDelivery && (
                 <div>
                   <label className="db-modal-label">{t("drivers.vehicleClass")}</label>
                   <select
@@ -7190,6 +7547,7 @@ export default function DashboardPage({
               {/* Accessibility — a requirement, not a tier, so it sits with
                   the vehicle choice rather than appearing as another class
                   with its own price. No surcharge, by design. */}
+              {!isDelivery && (
               <label className="db-access-toggle">
                 <input
                   type="checkbox"
@@ -7199,6 +7557,8 @@ export default function DashboardPage({
                 <span>{t("booking.wheelchairRequired")}</span>
                 <span className="db-access-hint">{t("booking.wheelchairHint")}</span>
               </label>
+              )}
+              {!isDelivery && (
               <div>
                 <label className="db-modal-label">
                   {t("booking.discountCode")}{" "}
@@ -7233,6 +7593,7 @@ export default function DashboardPage({
                   ))}
                 </select>
               </div>
+              )}
               <div>
                 <label className="db-modal-label">{t("dispatch.assignDriver")}</label>
                 <select
@@ -7299,6 +7660,8 @@ export default function DashboardPage({
                 >
                   {bookLoading
                     ? t("drivers.creating")
+                    : isDelivery
+                      ? t("courier.createDelivery")
                     : bookAccount && shownAccountQuote
                       ? t("booking.createOnAccount", { amount: shownAccountQuote.total.toFixed(2) })
                       : t("booking.createRide")}
@@ -7541,7 +7904,7 @@ export default function DashboardPage({
                 {/* Hidden mid-ride: the passenger is in whatever car turned
                     up, so a class change here would only move the surcharge.
                     Dispatch corrects the money with the fare box instead. */}
-                {vehicleClasses.length > 1 && rideDetail.status !== "in_progress" && (
+                {vehicleClasses.length > 1 && rideDetail.status !== "in_progress" && rideDetail.service_type !== "delivery" && (
                   <div>
                     <label className="db-modal-label">{t("drivers.vehicleClass")}</label>
                     <select
@@ -7567,6 +7930,7 @@ export default function DashboardPage({
                     detaches an assigned or claiming driver whose vehicle
                     cannot serve it; edit-ride does that server-side, because
                     re-asking a driver with no ramp just gets another yes. */}
+                {rideDetail.service_type !== "delivery" && (
                 <label className="db-access-toggle">
                   <input
                     type="checkbox"
@@ -7576,6 +7940,7 @@ export default function DashboardPage({
                   <span>{t("booking.wheelchairRequired")}</span>
                   <span className="db-access-hint">{t("booking.wheelchairHint")}</span>
                 </label>
+                )}
                 <div>
                   <label className="db-modal-label">{t("rideEdit.paymentMethod")}</label>
                   <select
@@ -7644,6 +8009,16 @@ export default function DashboardPage({
               </div>
             ) : (
               <>
+                {rideDetail.service_type === "delivery" && (
+                  <DeliveryDetails
+                    key={rideDetail.id}
+                    rideId={rideDetail.id}
+                    delivery={rideDetail.delivery}
+                    companyId={profile.company_id!}
+                    dispatcherId={profile.id}
+                    onOpenRide={openRideById}
+                  />
+                )}
                 {(
                   [
                     [

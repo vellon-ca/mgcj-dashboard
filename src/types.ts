@@ -26,6 +26,12 @@ export interface Driver {
   seats: number | null;
   // Admin-set only: a false claim strands a wheelchair user at the curb.
   wheelchair_accessible: boolean | null;
+  // Courier (mgcj-app 20261207010000): the company allows this driver
+  // deliveries (admin), the driver opted in (driver only), and the generated
+  // AND of the two, which is what matching reads.
+  deliveries_allowed?: boolean | null;
+  delivery_opt_in?: boolean | null;
+  accepts_deliveries?: boolean | null;
   is_active: boolean;
   current_lat: number | null;
   current_lng: number | null;
@@ -44,6 +50,12 @@ export interface Ride {
   // A passenger's accessibility requirement. A hard dispatch filter, never
   // priced — see migration 20261005010000.
   requires_wheelchair: boolean | null;
+  // Courier (mgcj-app 20261206030000): 'ride' | 'delivery', immutable. A
+  // delivery's item and recipient are on `delivery` (ride_deliveries), loaded
+  // separately by fetchRides; absent on a ride.
+  service_type?: "ride" | "delivery";
+  delivery_speed?: "standard" | "priority" | null;
+  delivery?: import("./lib/courier").RideDelivery | null;
   // Set by scheduled-release in the final minutes before a pickup it would
   // otherwise miss, permitting a LARGER vehicle. Server-controlled.
   allow_larger_vehicle: boolean | null;

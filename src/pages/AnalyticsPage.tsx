@@ -284,6 +284,9 @@ const EVENT_LABEL_KEYS: Record<string, string> = {
   "settings.pricing_updated": "event.settingsPricingUpdated",
   "settings.contact_updated": "event.settingsContactUpdated",
   "settings.numbering_updated": "event.settingsNumberingUpdated",
+  "settings.courier_updated": "event.settingsCourierUpdated",
+  "driver.deliveries_updated": "event.driverDeliveriesUpdated",
+  "delivery.pin_viewed": "event.deliveryPinViewed",
   "ride.flag_resolved": "event.rideFlagResolved",
   "ride.refunded": "event.rideRefunded",
   "settings.vehicle_class_created": "event.settingsVehicleClassCreated",
@@ -339,6 +342,9 @@ const EVENT_COLORS: Record<string, string> = {
   "settings.pricing_updated": "#F59E0B",
   "settings.contact_updated": "#F59E0B",
   "settings.numbering_updated": "#6B7280",
+  "settings.courier_updated": "#F59E0B",
+  "driver.deliveries_updated": "#60A5FA",
+  "delivery.pin_viewed": "#6B7280",
   "ride.flag_resolved": "#1D9E75",
   "ride.refunded": "#E24B4A",
   "settings.vehicle_class_created": "#1D9E75",
@@ -479,6 +485,10 @@ function formatEventDetails(type: string, details: any): string {
           ? i18next.t("activity.supportEmailSet")
           : i18next.t("activity.supportEmailCleared"),
       ].join(" · ");
+    case "driver.deliveries_updated":
+      return i18next.t(details.allowed ? "activity.deliveriesAllowed" : "activity.deliveriesRemoved", {
+        count: Number(details.count ?? 1),
+      });
     case "settings.numbering_updated":
       return [
         details.car_number_prefix != null || details.car_number_pad != null
@@ -5216,6 +5226,9 @@ export default function AnalyticsPage({
                       <option value="settings.pricing_updated">{eventLabel("settings.pricing_updated")}</option>
                       <option value="settings.contact_updated">{eventLabel("settings.contact_updated")}</option>
                       <option value="settings.numbering_updated">{eventLabel("settings.numbering_updated")}</option>
+                      <option value="settings.courier_updated">{eventLabel("settings.courier_updated")}</option>
+                      <option value="driver.deliveries_updated">{eventLabel("driver.deliveries_updated")}</option>
+                      <option value="delivery.pin_viewed">{eventLabel("delivery.pin_viewed")}</option>
                       <option value="settings.vehicle_class_created">{eventLabel("settings.vehicle_class_created")}</option>
                       <option value="settings.vehicle_class_updated">{eventLabel("settings.vehicle_class_updated")}</option>
                       <option value="settings.vehicle_class_status_changed">{eventLabel("settings.vehicle_class_status_changed")}</option>
