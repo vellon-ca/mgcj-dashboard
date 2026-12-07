@@ -421,6 +421,7 @@
     "missedWindow": "Missed scheduled window — no driver engaged",
     "passengerCancelled": "Cancelled by passenger",
     "passengerNoShow": "Passenger no-show — driver waited at pickup",
+    "itemRefused": "Item refused — driver couldn't take the package at pickup",
     "systemCancelled": "Cancelled automatically by the system",
     "timeout": "No drivers found in time",
     "paymentUnresolved": "Payment not sorted by the deadline (card failed)"

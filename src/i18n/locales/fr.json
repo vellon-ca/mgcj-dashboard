@@ -421,6 +421,7 @@
     "missedWindow": "Créneau planifié manqué — aucun chauffeur engagé",
     "passengerCancelled": "Annulée par le passager",
     "passengerNoShow": "Passager absent — le chauffeur a attendu au point de départ",
+    "itemRefused": "Article refusé — le chauffeur n'a pas pu prendre le colis au point de collecte",
     "systemCancelled": "Annulée automatiquement par le système",
     "timeout": "Aucun chauffeur trouvé à temps",
     "paymentUnresolved": "Paiement non réglé avant l'échéance (carte refusée)"
