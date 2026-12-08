@@ -1082,7 +1082,9 @@
     "accessibility": "Accessibility",
     "wheelchairRequired": "Wheelchair-accessible vehicle",
     "account": "Account",
-    "accountNamed": "Account: {{name}}"
+    "accountNamed": "Account: {{name}}",
+    "cancellationFee": "Cancellation fee",
+    "cancellationFeeValue": "{{total}} charged ({{company}} yours + {{vellon}} Vellon fee)"
   },
   "rideEdit": {
     "dropoffAddress": "Drop-off address",

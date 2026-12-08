@@ -1142,43 +1142,49 @@ export default function AnalyticsPage({
 
       const completed = (arr: any[]) =>
         arr.filter((r) => r.status === "completed");
-      const sum = (arr: any[]) =>
-        completed(arr).reduce(
-          (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-          0,
+      // Money in: completed rides AND charged cancellations / no-shows
+      // (courier slice 8a). Ride counts stay completed-only. A cancellation
+      // counts the company's part of the fee (Vellon's flat fee is not the
+      // company's, as the booking fee isn't).
+      const paid = (arr: any[]) =>
+        arr.filter(
+          (r: any) =>
+            r.status === "completed" ||
+            (r.status === "cancelled" && r.cancellation_fee_at),
         );
+      const earned = (r: any): number =>
+        r.status === "completed"
+          ? (r.fare_final ?? r.fare_estimate ?? 0)
+          : Number(r.cancellation_fee ?? 0);
+      const sum = (arr: any[]) =>
+        paid(arr).reduce((s: number, r: any) => s + earned(r), 0);
       const completedPeriod = completed(periodRides);
+      const paidPeriod = paid(periodRides);
 
       setTotals({
         revenue: sum(periodRides),
         rides: completedPeriod.length,
         avgFare: completedPeriod.length
-          ? sum(periodRides) / completedPeriod.length
+          ? completedPeriod.reduce(
+              (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
+              0,
+            ) / completedPeriod.length
           : 0,
         cancelRate: periodRides.length
           ? (periodRides.filter((r: any) => r.status === "cancelled").length /
               periodRides.length) *
             100
           : 0,
-        cashRevenue: completed(periodRides)
+        cashRevenue: paidPeriod
           .filter((r: any) => r.payment_method === "cash")
-          .reduce(
-            (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-            0,
-          ),
+          .reduce((s: number, r: any) => s + earned(r), 0),
         // Card is card only: an account ride used to land here (`!== "cash"`).
-        cardRevenue: completed(periodRides)
+        cardRevenue: paidPeriod
           .filter((r: any) => r.payment_method === "card")
-          .reduce(
-            (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-            0,
-          ),
-        accountRevenue: completed(periodRides)
+          .reduce((s: number, r: any) => s + earned(r), 0),
+        accountRevenue: paidPeriod
           .filter((r: any) => r.payment_method === "account")
-          .reduce(
-            (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-            0,
-          ),
+          .reduce((s: number, r: any) => s + earned(r), 0),
         cashRides: completedPeriod.filter(
           (r: any) => r.payment_method === "cash",
         ).length,
@@ -1203,12 +1209,12 @@ export default function AnalyticsPage({
       });
 
       const dayMap = new Map<string, { revenue: number; rides: number }>();
-      completedPeriod.forEach((r: any) => {
+      paidPeriod.forEach((r: any) => {
         const day = fmtDate(r.created_at, { month: "short", day: "numeric" });
         const ex = dayMap.get(day) ?? { revenue: 0, rides: 0 };
         dayMap.set(day, {
-          revenue: ex.revenue + (r.fare_final ?? r.fare_estimate ?? 0),
-          rides: ex.rides + 1,
+          revenue: ex.revenue + earned(r),
+          rides: ex.rides + (r.status === "completed" ? 1 : 0),
         });
       });
       if (fetchId === revenueFetchId.current)
@@ -1218,12 +1224,12 @@ export default function AnalyticsPage({
 
       if (period === "today") {
         const hourMap = new Map<number, { revenue: number; rides: number }>();
-        completedPeriod.forEach((r: any) => {
+        paidPeriod.forEach((r: any) => {
           const h = zonedParts(r.created_at).hour;
           const ex = hourMap.get(h) ?? { revenue: 0, rides: 0 };
           hourMap.set(h, {
-            revenue: ex.revenue + (r.fare_final ?? r.fare_estimate ?? 0),
-            rides: ex.rides + 1,
+            revenue: ex.revenue + earned(r),
+            rides: ex.rides + (r.status === "completed" ? 1 : 0),
           });
         });
         const currentHour = zonedParts(new Date()).hour;
@@ -1253,28 +1259,19 @@ export default function AnalyticsPage({
           const dr = periodRides.filter((r: any) => r.driver_id === d.id);
           const comp = completed(dr);
           const canc = dr.filter((r: any) => r.status === "cancelled");
-          const earn = comp.reduce(
-            (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-            0,
-          );
-          const cashEarn = comp
+          // Includes the cancellation / no-show fees this driver's trips
+          // earned (slice 8a), so the company can pass them on.
+          const paidDr = paid(dr);
+          const earn = paidDr.reduce((s: number, r: any) => s + earned(r), 0);
+          const cashEarn = paidDr
             .filter((r: any) => r.payment_method === "cash")
-            .reduce(
-              (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-              0,
-            );
-          const cardEarn = comp
+            .reduce((s: number, r: any) => s + earned(r), 0);
+          const cardEarn = paidDr
             .filter((r: any) => r.payment_method === "card")
-            .reduce(
-              (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-              0,
-            );
-          const accountEarn = comp
+            .reduce((s: number, r: any) => s + earned(r), 0);
+          const accountEarn = paidDr
             .filter((r: any) => r.payment_method === "account")
-            .reduce(
-              (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-              0,
-            );
+            .reduce((s: number, r: any) => s + earned(r), 0);
           const driverReviews =
             allReviews?.filter((rv: any) => rv.driver_id === d.id) ?? [];
           const avgRating = driverReviews.length
@@ -1586,24 +1583,47 @@ export default function AnalyticsPage({
       else if (period === "month") startDate = startOfMonth(now);
       else startDate = startOfYear(now);
 
-      const { data: rides, error } = await supabase
-        .from("rides")
-        .select("id, ride_ref, completed_at, created_at, fare_final, transfer_amount_cents, driver_id, settlement_route, settlement_resolved_at, stripe_dispute_id, platform_fee_percent_at_completion, stripe_fee, stripe_charge_account_id, application_fee_cents, application_fee_returned_cents, stripe_processing_fee_cents, refunded_amount_cents")
-        .eq("company_id", companyId)
-        // Every fare paid through Stripe: a passenger's card, or a business's
-        // card (2b), as company_settlement_rollup counts them.
-        .or("payment_method.eq.card,and(payment_method.eq.account,account_billing.eq.card)")
-        .eq("status", "completed")
-        .gte("completed_at", startDate.toISOString())
-        .lt("completed_at", now.toISOString())
-        .order("completed_at", { ascending: false });
-
+      const columns = "id, ride_ref, status, completed_at, created_at, fare_final, transfer_amount_cents, driver_id, settlement_route, settlement_resolved_at, stripe_dispute_id, platform_fee_percent_at_completion, stripe_fee, stripe_charge_account_id, application_fee_cents, application_fee_returned_cents, stripe_processing_fee_cents, refunded_amount_cents, cancellation_fee, cancellation_vellon_fee, cancellation_fee_at";
+      const [completedRes, feeRes] = await Promise.all([
+        supabase
+          .from("rides")
+          .select(columns)
+          .eq("company_id", companyId)
+          // Every fare paid through Stripe: a passenger's card, or a business's
+          // card (2b), as company_settlement_rollup counts them.
+          .or("payment_method.eq.card,and(payment_method.eq.account,account_billing.eq.card)")
+          .eq("status", "completed")
+          .gte("completed_at", startDate.toISOString())
+          .lt("completed_at", now.toISOString()),
+        // Charged cancellations / no-shows (courier slice 8a), dated by when
+        // the fee was taken -- as the RPCs count them (20261207060000).
+        supabase
+          .from("rides")
+          .select(columns)
+          .eq("company_id", companyId)
+          .eq("payment_method", "card")
+          .eq("status", "cancelled")
+          .gte("cancellation_fee_at", startDate.toISOString())
+          .lt("cancellation_fee_at", now.toISOString()),
+      ]);
+      const error = completedRes.error ?? feeRes.error;
       if (error) console.error("[fetchSettlementRides]", error.message);
 
-      if (!rides) {
+      if (!completedRes.data && !feeRes.data) {
         setSettlementRides([]);
         return;
       }
+      // A charged cancellation reads as a card charge of the fee it took: its
+      // "fare" is what the card paid (company fee + Vellon fee) and its date
+      // is when the fee was charged, so the net rule below applies unchanged.
+      const rides = [
+        ...(completedRes.data ?? []),
+        ...(feeRes.data ?? []).map((r: any) => ({
+          ...r,
+          fare_final: Number(r.cancellation_fee ?? 0) + Number(r.cancellation_vellon_fee ?? 0),
+          completed_at: r.cancellation_fee_at,
+        })),
+      ].sort((a: any, b: any) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
 
       const driverIds = rides.map((r: any) => r.driver_id).filter(Boolean);
       const profileMap = await batchProfiles(driverIds);

@@ -68,6 +68,9 @@ import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM, type Compa
 import PhoneInput, { usePhoneField } from "../components/PhoneInput";
 import { formatPhoneDisplay } from "../lib/phone";
 
+// Courier slice 8: off until deliveries can be billed to a business account.
+const DISPATCH_BOOKS_DELIVERIES = false;
+
 // CSS colour values (theme variables), handed to .db-status-badge as --dot.
 // Never concatenate an alpha onto these: they are var() references, not hex,
 // and a wash is exactly what the 2026-10-26 palette removed.
@@ -7108,7 +7111,11 @@ export default function DashboardPage({
               onSubmit={createManualBooking}
               style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
-              {courierEnabled && (
+              {/* Deliveries are card only (courier slice 8, Victor 2026-12-07)
+                  and dispatch books cash, so dispatch doesn't book deliveries
+                  until business-account billing (slice 11). The delivery path
+                  below stays for that; the database refuses a cash delivery. */}
+              {DISPATCH_BOOKS_DELIVERIES && courierEnabled && (
                 <div className="db-billto" role="radiogroup" aria-label={t("courier.serviceType")}>
                   {(["ride", "delivery"] as const).map((k) => (
                     <button
@@ -8180,6 +8187,21 @@ export default function DashboardPage({
                           t("rideDetail.cancelledReason"),
                           cancelReasonLabel(rideDetail.cancelled_reason),
                         ]] as [string, string][])
+                      : []),
+                    // Slice 8a: what the cancellation / no-show cost the
+                    // customer, split as it was charged. The company keeps
+                    // its part; Vellon's flat fee comes off as usual.
+                    ...(rideDetail.status === "cancelled" && rideDetail.cancellation_fee_at
+                      ? ([
+                          [
+                            t("rideDetail.cancellationFee"),
+                            t("rideDetail.cancellationFeeValue", {
+                              total: `$${(Number(rideDetail.cancellation_fee ?? 0) + Number(rideDetail.cancellation_vellon_fee ?? 0)).toFixed(2)}`,
+                              company: `$${Number(rideDetail.cancellation_fee ?? 0).toFixed(2)}`,
+                              vellon: `$${Number(rideDetail.cancellation_vellon_fee ?? 0).toFixed(2)}`,
+                            }),
+                          ],
+                        ] as [string, string][])
                       : []),
                     ...((): [string, string][] => {
                       const waited = noShowEvidence(

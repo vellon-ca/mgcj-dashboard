@@ -1082,7 +1082,9 @@
     "accessibility": "Accessibilité",
     "wheelchairRequired": "Véhicule accessible en fauteuil roulant",
     "account": "Compte",
-    "accountNamed": "Compte : {{name}}"
+    "accountNamed": "Compte : {{name}}",
+    "cancellationFee": "Frais d'annulation",
+    "cancellationFeeValue": "{{total}} facturés ({{company}} pour vous + {{vellon}} frais Vellon)"
   },
   "rideEdit": {
     "dropoffAddress": "Adresse de dépôt",

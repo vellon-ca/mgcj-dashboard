@@ -110,6 +110,10 @@ export interface Ride {
   // no-show (mgcj-app 20260741). The evidence behind a no-show dispute.
   arrived_at: string | null;
   no_show_at: string | null;
+  /** Courier slice 8a: a charged cancellation / no-show (card only). */
+  cancellation_fee?: number | null;
+  cancellation_vellon_fee?: number | null;
+  cancellation_fee_at?: string | null;
   created_at: string;
   passenger_id: string;
   driver_id: string | null;
