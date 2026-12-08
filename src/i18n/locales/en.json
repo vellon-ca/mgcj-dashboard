@@ -343,7 +343,9 @@
     "noDriversOnlineForRide": "No drivers online for this ride",
     "soundOff": "Sound muted — click to unmute",
     "soundOn": "Sound on — click to mute",
-    "title": "Needs attention"
+    "title": "Needs attention",
+    "deliveryWindowEnding": "Delivery has no driver; its pickup window ends at {{time}}",
+    "deliveryWaitingLong": "Delivery waiting 35+ min for a driver; it cancels at 45"
   },
   "booking": {
     "price": "Price",
@@ -824,7 +826,9 @@
     "allDeclinedBody": "No one left to offer this to automatically.",
     "allDeclinedTitle": "Every driver declined",
     "noDriversBody": "Nobody is on shift for this vehicle class.",
-    "noDriversTitle": "No drivers online"
+    "noDriversTitle": "No drivers online",
+    "ridesFirstTitle": "Held for rides",
+    "ridesFirstBody": "A Standard delivery waits while drivers are needed for rides. It is offered like a ride after 20 min."
   },
   "language": {
     "description": "Changes the dashboard's language for you only, on this browser. Other computers and browsers keep their own setting.",
@@ -1967,6 +1971,7 @@
     "tagReturn": "Return",
     "tagNotDelivered": "Not delivered",
     "tagReturnUnpaid": "Return not paid",
-    "returnUnpaid": "The sender's card was refused for this return. It went ahead unpaid: collect it from the sender."
+    "returnUnpaid": "The sender's card was refused for this return. It went ahead unpaid: collect it from the sender.",
+    "priority": "Priority"
   }
 }

@@ -125,7 +125,7 @@ const LIVE_STATUSES = new Set([
 type AlertItem = {
   key: string;
   tier: "act_now" | "watch";
-  source: "passenger_flag" | "assignment_hold";
+  source: "passenger_flag" | "assignment_hold" | "courier_hold";
   rideId: string;
   title: string;
   detail?: string;
@@ -170,7 +170,7 @@ function buildAlerts(rides: any[]): AlertItem[] {
     }
 
     // Derived, so it clears itself when the ride gets a driver or
-    // expire-pending-rides cancels it at the 5-minute mark. No dismissal state
+    // expire-pending-rides cancels it at the 10-minute mark. No dismissal state
     // to keep, and deliberately no history.
     if (
       (r.status === "pending" || r.status === "offered") &&
@@ -189,6 +189,40 @@ function buildAlerts(rides: any[]): AlertItem[] {
         detail: r.pickup_address ?? undefined,
         at: r.created_at,
       });
+    }
+
+    // Courier slice 9: a delivery with no driver near its deadline. A
+    // scheduled Standard one, 10 min before its 30-min pickup window ends; an
+    // immediate one, 35 min in (expire-pending-rides cancels it at 45).
+    // Re-evaluated on every 15 s refetch, so it appears without a row change.
+    if (r.service_type === "delivery" && !r.driver_id && (r.status === "pending" || r.status === "scheduled")) {
+      const nowMs = Date.now();
+      if (r.scheduled_at && r.delivery_speed !== "priority") {
+        const windowEnd = new Date(r.scheduled_at).getTime() + 30 * 60_000;
+        if (nowMs >= windowEnd - 10 * 60_000) {
+          items.push({
+            key: `courier:${r.id}`,
+            tier: "act_now",
+            source: "courier_hold",
+            rideId: r.id,
+            title: i18next.t("attention.deliveryWindowEnding", {
+              time: fmtTime(windowEnd, { hour: "numeric", minute: "2-digit" }),
+            }),
+            detail: r.pickup_address ?? undefined,
+            at: r.scheduled_at,
+          });
+        }
+      } else if (!r.scheduled_at && r.status === "pending" && nowMs - new Date(r.created_at).getTime() >= 35 * 60_000) {
+        items.push({
+          key: `courier:${r.id}`,
+          tier: "act_now",
+          source: "courier_hold",
+          rideId: r.id,
+          title: i18next.t("attention.deliveryWaitingLong"),
+          detail: r.pickup_address ?? undefined,
+          at: r.created_at,
+        });
+      }
     }
   }
 
@@ -1284,6 +1318,11 @@ function AssignmentHold({ ride }: { ride: any }) {
   } else if (reason === "all_declined") {
     title = i18next.t("hold.allDeclinedTitle");
     body = i18next.t("hold.allDeclinedBody");
+  } else if (reason === "rides_first") {
+    // Courier slice 9: a Standard delivery waiting while drivers are needed
+    // for rides. Expected, not abnormal; it competes like a ride after 20 min.
+    title = i18next.t("hold.ridesFirstTitle");
+    body = i18next.t("hold.ridesFirstBody");
   }
   // driver_committed lands here with no title — render nothing at all rather
   // than an empty amber box.
@@ -1426,6 +1465,7 @@ function DeliveryBadge({ ride }: {
     status?: string;
     payment_method?: string | null;
     payment_status?: string | null;
+    delivery_speed?: string | null;
     delivery?: {
       item_size?: string;
       failure_reason?: string | null;
@@ -1456,6 +1496,7 @@ function DeliveryBadge({ ride }: {
       <span className="db-acct-badge-name">
         {t("courier.serviceDelivery")}
         {size ? ` · ${t(`courier.size.${size}`)}` : ""}
+        {ride.delivery_speed === "priority" ? ` · ${t("courier.priority")}` : ""}
         {note ? ` · ${note}` : ""}
       </span>
     </span>

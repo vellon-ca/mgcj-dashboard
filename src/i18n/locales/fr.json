@@ -343,7 +343,9 @@
     "noDriversOnlineForRide": "Aucun chauffeur en ligne pour cette course",
     "soundOff": "Son coupé — cliquez pour activer",
     "soundOn": "Son activé — cliquez pour couper",
-    "title": "À traiter"
+    "title": "À traiter",
+    "deliveryWindowEnding": "Livraison sans chauffeur; sa plage de prise en charge se termine à {{time}}",
+    "deliveryWaitingLong": "Livraison en attente d'un chauffeur depuis 35+ min; annulée à 45"
   },
   "booking": {
     "price": "Prix",
@@ -824,7 +826,9 @@
     "allDeclinedBody": "Il ne reste personne à qui la proposer automatiquement.",
     "allDeclinedTitle": "Tous les chauffeurs ont refusé",
     "noDriversBody": "Personne n'est en service pour cette catégorie de véhicule.",
-    "noDriversTitle": "Aucun chauffeur en ligne"
+    "noDriversTitle": "Aucun chauffeur en ligne",
+    "ridesFirstTitle": "En attente pour les courses",
+    "ridesFirstBody": "Une livraison Standard attend tant que des chauffeurs sont nécessaires pour les courses. Elle est offerte comme une course après 20 min."
   },
   "language": {
     "description": "Change la langue du tableau de bord pour vous seulement, sur ce navigateur. Les autres ordinateurs et navigateurs conservent leur propre réglage.",
@@ -1967,6 +1971,7 @@
     "tagReturn": "Retour",
     "tagNotDelivered": "Non livré",
     "tagReturnUnpaid": "Retour non payé",
-    "returnUnpaid": "La carte de l'expéditeur a été refusée pour ce retour. Il a eu lieu sans paiement : faites-le régler par l'expéditeur."
+    "returnUnpaid": "La carte de l'expéditeur a été refusée pour ce retour. Il a eu lieu sans paiement : faites-le régler par l'expéditeur.",
+    "priority": "Prioritaire"
   }
 }
