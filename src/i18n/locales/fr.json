@@ -74,7 +74,8 @@
       "rides": "Courses",
       "route": "Trajet",
       "share": "Part",
-      "status": "Statut"
+      "status": "Statut",
+      "type": "Type"
     },
     "collectFromDrivers": "À récupérer auprès des chauffeurs",
     "completedRides": "Courses terminées",
@@ -190,7 +191,23 @@
     "howPaid": "Mode de paiement des courses",
     "accountRides": "Courses sur compte",
     "billedToBusinesses": "Facturé aux entreprises, payé sur leurs relevés",
-    "accountColumnNote": "Compte : tarifs des courses sur compte effectuées par le chauffeur. Il n'a rien encaissé; c'est ce que vous lui devez en plus des versements par carte."
+    "accountColumnNote": "Compte : tarifs des courses sur compte effectuées par le chauffeur. Il n'a rien encaissé; c'est ce que vous lui devez en plus des versements par carte.",
+    "ridesAndDeliveries": "Courses et livraisons",
+    "splitRides": "Courses",
+    "splitDeliveries": "Livraisons",
+    "splitAllTrips": "Tous les trajets",
+    "splitTotal": "Total",
+    "splitCompleted": "Terminées",
+    "splitFares": "Tarifs",
+    "splitCancelFees": "Frais d'annulation",
+    "splitShare": "Part du revenu",
+    "splitPriority": "Envoyées en Priorité",
+    "splitReturned": "Retournées à l'expéditeur",
+    "splitKept": "Échouées, gardées par vous",
+    "splitVellonNote": "Vos tarifs seulement. Les frais de messagerie et de Priorité s'ajoutent au total de l'expéditeur et vont à Vellon, pas à votre entreprise.",
+    "countedOnCompletion": "Les montants sont comptés le jour où chaque trajet a été terminé (ou des frais d'annulation facturés), dans le fuseau horaire de votre entreprise ({{zone}}). Le taux d'annulation compte les réservations faites pendant la période.",
+    "typeRide": "Course",
+    "typeDelivery": "Livraison"
   },
   "announcements": {
     "new": "Nouvelle annonce",
@@ -505,7 +522,9 @@
     "rides": "Courses",
     "route": "Trajet",
     "settlementRoute": "Voie de règlement",
-    "time": "Heure"
+    "time": "Heure",
+    "deliveryRevenue": "Revenu des livraisons",
+    "tripType": "Type"
   },
   "discounts": {
     "amountDollars": "Montant ($)",
@@ -1088,7 +1107,10 @@
     "account": "Compte",
     "accountNamed": "Compte : {{name}}",
     "cancellationFee": "Frais d'annulation",
-    "cancellationFeeValue": "{{total}} facturés ({{company}} pour vous + {{vellon}} frais Vellon)"
+    "cancellationFeeValue": "{{total}} facturés ({{company}} pour vous + {{vellon}} frais Vellon)",
+    "vellonFees": "Frais Vellon",
+    "vellonFeesCourier": "Frais de messagerie {{courier}} $ · dans les frais de réservation, payés par l’expéditeur, pas par votre entreprise",
+    "vellonFeesPriority": "Frais de messagerie {{courier}} $ + frais de Priorité {{priority}} $ · dans les frais de réservation, payés par l’expéditeur, pas par votre entreprise"
   },
   "rideEdit": {
     "dropoffAddress": "Adresse de dépôt",

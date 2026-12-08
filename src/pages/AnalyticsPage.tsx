@@ -55,17 +55,38 @@ interface DayRevenue {
   day: string;
   revenue: number;
   rides: number;
+  rideRevenue: number;
+  deliveryRevenue: number;
 }
 interface HourRevenue {
   label: string;
   revenue: number;
   rides: number;
+  rideRevenue: number;
+  deliveryRevenue: number;
 }
+// One side of the Rides / Deliveries card (courier slice 10a).
+interface TripSplit {
+  revenue: number;
+  completed: number;
+  avgFare: number;
+  cancelFees: number;
+  cancelFeeCount: number;
+  priority: number;
+  returned: number;
+  kept: number;
+}
+const EMPTY_SPLIT: TripSplit = {
+  revenue: 0, completed: 0, avgFare: 0, cancelFees: 0, cancelFeeCount: 0,
+  priority: 0, returned: 0, kept: 0,
+};
 interface DriverStat {
   id: string;
   name: string;
   avatarUrl: string | null;
+  // Completed rides, and completed deliveries beside them (slice 10a).
   rides: number;
+  deliveries: number;
   ridesTotal: number;
   earnings: number;
   cashEarnings: number;
@@ -74,6 +95,7 @@ interface DriverStat {
   // The driver collected nothing, so this is what the company owes them on
   // top of card payouts (business-accounts-design.md, phase 2a).
   accountEarnings: number;
+  deliveryEarnings: number;
   cancelRate: number;
   cancelled: number;
   avgFare: number;
@@ -144,6 +166,8 @@ interface SettlementRideRow {
   settlement_route: string;
   settlement_resolved_at: string | null;
   stripe_dispute_id: string | null;
+  // 'ride' | 'delivery' (courier slice 10a).
+  service_type: string;
 }
 interface EventRow {
   id: string;
@@ -804,6 +828,9 @@ export default function AnalyticsPage({
     revenueWeek: 0,
     revenueMonth: 0,
     revenueYear: 0,
+    ride: EMPTY_SPLIT,
+    delivery: EMPTY_SPLIT,
+    showSplit: false,
   });
   const [revenueLoading, setRevenueLoading] = useState(true);
 
@@ -1117,209 +1144,210 @@ export default function AnalyticsPage({
       const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       const monthStart = startOfMonth(now);
       const yearStart = startOfYear(now);
+      // A little past now, so a trip completed while this loads still counts.
+      const to = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+      const win = (from: Date) => ({ p_from: from.toISOString(), p_to: to });
 
+      // Money is summed in SQL (company_revenue_*, 20261208060000): counted
+      // on the day it was EARNED (completed_at, or cancellation_fee_at for a
+      // charged cancellation) in the company's zone, and never cut by the
+      // 1,000-row cap that raw ride rows hit. Cancel rate stays on bookings.
       const [
-        { data: allRidesData },
-        { data: periodRides },
+        { data: periodTotals, error: totalsErr },
+        { data: todayT },
+        { data: weekT },
+        { data: monthT },
+        { data: yearT },
+        { data: series, error: seriesErr },
+        { data: byDriver, error: driverErr },
         { data: allReviews },
-        { data: drivers },
+        { data: company },
       ] = await Promise.all([
-        supabase
-          .from("rides")
-          .select("*")
-          .gte("created_at", yearStart.toISOString()),
-        supabase
-          .from("rides")
-          .select("*")
-          .gte("created_at", startDate.toISOString())
-          .order("created_at", { ascending: true }),
+        supabase.rpc("company_revenue_totals", win(startDate)),
+        supabase.rpc("company_revenue_totals", win(todayStart)),
+        supabase.rpc("company_revenue_totals", win(weekStart)),
+        supabase.rpc("company_revenue_totals", win(monthStart)),
+        supabase.rpc("company_revenue_totals", win(yearStart)),
+        supabase.rpc("company_revenue_series", { ...win(startDate), p_hourly: period === "today" }),
+        supabase.rpc("company_revenue_by_driver", win(startDate)),
         supabase.from("ride_reviews").select("driver_id, rating, comment, created_at"),
-        supabase.from("drivers").select("id"),
+        supabase.from("companies").select("courier_enabled").eq("id", companyId).maybeSingle(),
       ]);
 
       if (fetchId !== revenueFetchId.current) return;
-      if (!allRidesData || !periodRides) return;
+      if (totalsErr || seriesErr || driverErr) {
+        console.error("[revenue]", totalsErr ?? seriesErr ?? driverErr);
+        return;
+      }
 
-      const completed = (arr: any[]) =>
-        arr.filter((r) => r.status === "completed");
-      // Money in: completed rides AND charged cancellations / no-shows
-      // (courier slice 8a). Ride counts stay completed-only. A cancellation
-      // counts the company's part of the fee (Vellon's flat fee is not the
-      // company's, as the booking fee isn't).
-      const paid = (arr: any[]) =>
-        arr.filter(
-          (r: any) =>
-            r.status === "completed" ||
-            (r.status === "cancelled" && r.cancellation_fee_at),
-        );
-      const earned = (r: any): number =>
-        r.status === "completed"
-          ? (r.fare_final ?? r.fare_estimate ?? 0)
-          : Number(r.cancellation_fee ?? 0);
-      const sum = (arr: any[]) =>
-        paid(arr).reduce((s: number, r: any) => s + earned(r), 0);
-      const completedPeriod = completed(periodRides);
-      const paidPeriod = paid(periodRides);
+      type TotalRow = {
+        service_type: string; payment_method: string | null;
+        revenue: number | string; completed: number; completed_fares: number | string;
+        cancel_fees: number | string; cancel_fee_count: number;
+        priority: number; returned: number; kept: number;
+        booked: number; cancelled: number;
+      };
+      const rows = (periodTotals ?? []) as TotalRow[];
+      const num = (v: unknown) => Number(v ?? 0);
+      const sumOf = (list: TotalRow[] | null | undefined, f: (r: TotalRow) => number) =>
+        (list ?? []).reduce((s, r) => s + f(r), 0);
+      const where = (pred: (r: TotalRow) => boolean) => rows.filter(pred);
+      const isDelivery = (r: TotalRow) => r.service_type === "delivery";
+      const isRide = (r: TotalRow) => r.service_type !== "delivery";
+      const byMethod = (m: string) => where((r) => r.payment_method === m);
+
+      const completedAll = sumOf(rows, (r) => num(r.completed));
+      const faresAll = sumOf(rows, (r) => num(r.completed_fares));
+      const bookedAll = sumOf(rows, (r) => num(r.booked));
+      const split = (pred: (r: TotalRow) => boolean) => {
+        const list = where(pred);
+        const completed = sumOf(list, (r) => num(r.completed));
+        const fares = sumOf(list, (r) => num(r.completed_fares));
+        return {
+          revenue: sumOf(list, (r) => num(r.revenue)),
+          completed,
+          avgFare: completed ? fares / completed : 0,
+          cancelFees: sumOf(list, (r) => num(r.cancel_fees)),
+          cancelFeeCount: sumOf(list, (r) => num(r.cancel_fee_count)),
+          priority: sumOf(list, (r) => num(r.priority)),
+          returned: sumOf(list, (r) => num(r.returned)),
+          kept: sumOf(list, (r) => num(r.kept)),
+        };
+      };
+      const rideSplit = split(isRide);
+      const deliverySplit = split(isDelivery);
+      const yearDeliveries = sumOf(
+        ((yearT ?? []) as TotalRow[]).filter(isDelivery),
+        (r) => num(r.completed) + num(r.cancel_fee_count),
+      );
 
       setTotals({
-        revenue: sum(periodRides),
-        rides: completedPeriod.length,
-        avgFare: completedPeriod.length
-          ? completedPeriod.reduce(
-              (s: number, r: any) => s + (r.fare_final ?? r.fare_estimate ?? 0),
-              0,
-            ) / completedPeriod.length
+        revenue: sumOf(rows, (r) => num(r.revenue)),
+        rides: completedAll,
+        avgFare: completedAll ? faresAll / completedAll : 0,
+        cancelRate: bookedAll
+          ? (sumOf(rows, (r) => num(r.cancelled)) / bookedAll) * 100
           : 0,
-        cancelRate: periodRides.length
-          ? (periodRides.filter((r: any) => r.status === "cancelled").length /
-              periodRides.length) *
-            100
-          : 0,
-        cashRevenue: paidPeriod
-          .filter((r: any) => r.payment_method === "cash")
-          .reduce((s: number, r: any) => s + earned(r), 0),
+        cashRevenue: sumOf(byMethod("cash"), (r) => num(r.revenue)),
         // Card is card only: an account ride used to land here (`!== "cash"`).
-        cardRevenue: paidPeriod
-          .filter((r: any) => r.payment_method === "card")
-          .reduce((s: number, r: any) => s + earned(r), 0),
-        accountRevenue: paidPeriod
-          .filter((r: any) => r.payment_method === "account")
-          .reduce((s: number, r: any) => s + earned(r), 0),
-        cashRides: completedPeriod.filter(
-          (r: any) => r.payment_method === "cash",
-        ).length,
-        cardRides: completedPeriod.filter(
-          (r: any) => r.payment_method === "card",
-        ).length,
-        accountRides: completedPeriod.filter(
-          (r: any) => r.payment_method === "account",
-        ).length,
-        revenueToday: sum(
-          allRidesData.filter((r: any) => new Date(r.created_at) >= todayStart),
-        ),
-        revenueWeek: sum(
-          allRidesData.filter((r: any) => new Date(r.created_at) >= weekStart),
-        ),
-        revenueMonth: sum(
-          allRidesData.filter((r: any) => new Date(r.created_at) >= monthStart),
-        ),
-        revenueYear: sum(
-          allRidesData.filter((r: any) => new Date(r.created_at) >= yearStart),
-        ),
+        cardRevenue: sumOf(byMethod("card"), (r) => num(r.revenue)),
+        accountRevenue: sumOf(byMethod("account"), (r) => num(r.revenue)),
+        cashRides: sumOf(byMethod("cash"), (r) => num(r.completed)),
+        cardRides: sumOf(byMethod("card"), (r) => num(r.completed)),
+        accountRides: sumOf(byMethod("account"), (r) => num(r.completed)),
+        revenueToday: sumOf(todayT as TotalRow[], (r) => num(r.revenue)),
+        revenueWeek: sumOf(weekT as TotalRow[], (r) => num(r.revenue)),
+        revenueMonth: sumOf(monthT as TotalRow[], (r) => num(r.revenue)),
+        revenueYear: sumOf(yearT as TotalRow[], (r) => num(r.revenue)),
+        ride: rideSplit,
+        delivery: deliverySplit,
+        // The Rides / Deliveries card: courier on, or a delivery this year.
+        showSplit: company?.courier_enabled === true || yearDeliveries > 0 || deliverySplit.completed > 0,
       });
 
-      const dayMap = new Map<string, { revenue: number; rides: number }>();
-      paidPeriod.forEach((r: any) => {
-        const day = fmtDate(r.created_at, { month: "short", day: "numeric" });
-        const ex = dayMap.get(day) ?? { revenue: 0, rides: 0 };
-        dayMap.set(day, {
-          revenue: ex.revenue + earned(r),
-          rides: ex.rides + (r.status === "completed" ? 1 : 0),
-        });
+      type SeriesRow = { bucket: string; service_type: string; revenue: number | string; completed: number };
+      const seriesRows = (series ?? []) as SeriesRow[];
+      const buckets = new Map<string, { revenue: number; rides: number; rideRevenue: number; deliveryRevenue: number }>();
+      seriesRows.forEach((r) => {
+        const ex = buckets.get(r.bucket) ?? { revenue: 0, rides: 0, rideRevenue: 0, deliveryRevenue: 0 };
+        const rev = num(r.revenue);
+        ex.revenue += rev;
+        ex.rides += num(r.completed);
+        if (r.service_type === "delivery") ex.deliveryRevenue += rev;
+        else ex.rideRevenue += rev;
+        buckets.set(r.bucket, ex);
       });
-      if (fetchId === revenueFetchId.current)
-        setDailyData(
-          Array.from(dayMap.entries()).map(([day, v]) => ({ day, ...v })),
-        );
-
       if (period === "today") {
-        const hourMap = new Map<number, { revenue: number; rides: number }>();
-        paidPeriod.forEach((r: any) => {
-          const h = zonedParts(r.created_at).hour;
-          const ex = hourMap.get(h) ?? { revenue: 0, rides: 0 };
-          hourMap.set(h, {
-            revenue: ex.revenue + earned(r),
-            rides: ex.rides + (r.status === "completed" ? 1 : 0),
-          });
-        });
-        const currentHour = zonedParts(new Date()).hour;
-        if (fetchId === revenueFetchId.current)
-          setHourlyData(
-            Array.from({ length: currentHour + 1 }, (_, h) => ({
+        const currentHour = zonedParts(now).hour;
+        setHourlyData(
+          Array.from({ length: currentHour + 1 }, (_, h) => {
+            const b = buckets.get(String(h));
+            return {
               label: fmtHour(h),
-              revenue: hourMap.get(h)?.revenue ?? 0,
-              rides: hourMap.get(h)?.rides ?? 0,
+              revenue: b?.revenue ?? 0,
+              rides: b?.rides ?? 0,
+              rideRevenue: b?.rideRevenue ?? 0,
+              deliveryRevenue: b?.deliveryRevenue ?? 0,
+            };
+          }),
+        );
+      } else {
+        // Buckets are company-zone dates ('YYYY-MM-DD'), already in order.
+        setDailyData(
+          Array.from(buckets.entries()).map(([iso, v]) => ({
+            day: fmtDate(dayStart(iso), { month: "short", day: "numeric" }),
+            ...v,
+          })),
+        );
+      }
+
+      type DriverRow = {
+        driver_id: string; rides: number; deliveries: number;
+        earnings: number | string; cash: number | string; card: number | string; account: number | string;
+        delivery_earnings: number | string; booked: number; cancelled: number;
+      };
+      const driverRows = ((byDriver ?? []) as DriverRow[]).filter(
+        (d) => num(d.booked) > 0 || num(d.rides) + num(d.deliveries) > 0 || num(d.earnings) > 0,
+      );
+      const driverIds = driverRows.map((d) => d.driver_id);
+      const [profileMap, { data: avatarRows }] = driverIds.length
+        ? await Promise.all([
+            batchProfiles(driverIds),
+            supabase.from("profiles").select("id, avatar_url").in("id", driverIds),
+          ])
+        : [new Map<string, string>(), { data: [] as { id: string; avatar_url: string | null }[] }];
+      const avatarMap = new Map<string, string>();
+      avatarRows?.forEach((p: any) => {
+        if (p.avatar_url) avatarMap.set(p.id, p.avatar_url);
+      });
+      if (fetchId !== revenueFetchId.current) return;
+
+      const stats: DriverStat[] = driverRows.map((d) => {
+        const trips = num(d.rides) + num(d.deliveries);
+        // Includes the cancellation / no-show fees this driver's trips
+        // earned (slice 8a), so the company can pass them on.
+        const earn = num(d.earnings);
+        const driverReviews =
+          allReviews?.filter((rv: any) => rv.driver_id === d.driver_id) ?? [];
+        const avgRating = driverReviews.length
+          ? Math.round(
+              (driverReviews.reduce((s: number, rv: any) => s + rv.rating, 0) /
+                driverReviews.length) *
+                10,
+            ) / 10
+          : null;
+        return {
+          id: d.driver_id,
+          name: profileMap.get(d.driver_id) ?? t("common.unknown"),
+          avatarUrl: avatarMap.get(d.driver_id) ?? null,
+          rides: num(d.rides),
+          deliveries: num(d.deliveries),
+          ridesTotal: num(d.booked),
+          earnings: earn,
+          cashEarnings: num(d.cash),
+          cardEarnings: num(d.card),
+          accountEarnings: num(d.account),
+          deliveryEarnings: num(d.delivery_earnings),
+          cancelRate: num(d.booked) ? (num(d.cancelled) / num(d.booked)) * 100 : 0,
+          cancelled: num(d.cancelled),
+          avgFare: trips ? earn / trips : 0,
+          avgRating,
+          ratingCount: driverReviews.length,
+          recentReviews: driverReviews
+            .filter((rv: any) => rv.comment && rv.comment.trim())
+            .sort(
+              (a: any, b: any) =>
+                new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+            )
+            .slice(0, 5)
+            .map((rv: any) => ({
+              rating: rv.rating,
+              comment: rv.comment,
+              created_at: rv.created_at,
             })),
-          );
-      }
-
-      if (drivers) {
-        const driverIds = drivers.map((d: any) => d.id);
-        const [profileMap, { data: avatarRows }] = await Promise.all([
-          batchProfiles(driverIds),
-          supabase.from("profiles").select("id, avatar_url").in("id", driverIds),
-        ]);
-        const avatarMap = new Map<string, string>();
-        avatarRows?.forEach((p: any) => {
-          if (p.avatar_url) avatarMap.set(p.id, p.avatar_url);
-        });
-        if (fetchId !== revenueFetchId.current) return;
-
-        const stats: DriverStat[] = drivers.map((d: any) => {
-          const dr = periodRides.filter((r: any) => r.driver_id === d.id);
-          const comp = completed(dr);
-          const canc = dr.filter((r: any) => r.status === "cancelled");
-          // Includes the cancellation / no-show fees this driver's trips
-          // earned (slice 8a), so the company can pass them on.
-          const paidDr = paid(dr);
-          const earn = paidDr.reduce((s: number, r: any) => s + earned(r), 0);
-          const cashEarn = paidDr
-            .filter((r: any) => r.payment_method === "cash")
-            .reduce((s: number, r: any) => s + earned(r), 0);
-          const cardEarn = paidDr
-            .filter((r: any) => r.payment_method === "card")
-            .reduce((s: number, r: any) => s + earned(r), 0);
-          const accountEarn = paidDr
-            .filter((r: any) => r.payment_method === "account")
-            .reduce((s: number, r: any) => s + earned(r), 0);
-          const driverReviews =
-            allReviews?.filter((rv: any) => rv.driver_id === d.id) ?? [];
-          const avgRating = driverReviews.length
-            ? Math.round(
-                (driverReviews.reduce(
-                  (s: number, rv: any) => s + rv.rating,
-                  0,
-                ) /
-                  driverReviews.length) *
-                  10,
-              ) / 10
-            : null;
-          return {
-            id: d.id,
-            name: profileMap.get(d.id) ?? t("common.unknown"),
-            avatarUrl: avatarMap.get(d.id) ?? null,
-            rides: comp.length,
-            ridesTotal: dr.length,
-            earnings: earn,
-            cashEarnings: cashEarn,
-            cardEarnings: cardEarn,
-            accountEarnings: accountEarn,
-            cancelRate: dr.length ? (canc.length / dr.length) * 100 : 0,
-            cancelled: canc.length,
-            avgFare: comp.length ? earn / comp.length : 0,
-            avgRating,
-            ratingCount: driverReviews.length,
-            recentReviews: driverReviews
-              .filter((rv: any) => rv.comment && rv.comment.trim())
-              .sort(
-                (a: any, b: any) =>
-                  new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-              )
-              .slice(0, 5)
-              .map((rv: any) => ({
-                rating: rv.rating,
-                comment: rv.comment,
-                created_at: rv.created_at,
-              })),
-          };
-        });
-        if (fetchId === revenueFetchId.current)
-          setDriverStats(
-            stats
-              .filter((d) => d.ridesTotal > 0)
-              .sort((a, b) => b.earnings - a.earnings),
-          );
-      }
+        };
+      });
+      setDriverStats(stats.sort((a, b) => b.earnings - a.earnings));
     } catch (e) {
       console.error(e);
     } finally {
@@ -1531,7 +1559,7 @@ export default function AnalyticsPage({
     try {
       const { data: rides, error } = await supabase
         .from("rides")
-        .select("id, ride_ref, completed_at, created_at, fare_final, transfer_amount_cents, driver_id, settlement_route, settlement_resolved_at, stripe_dispute_id")
+        .select("id, ride_ref, service_type, completed_at, created_at, fare_final, transfer_amount_cents, driver_id, settlement_route, settlement_resolved_at, stripe_dispute_id")
         .eq("company_id", companyId)
         .eq("payment_method", "card")
         .in("settlement_route", SETTLEMENT_ACTIONABLE_ROUTES as unknown as string[])
@@ -1560,6 +1588,7 @@ export default function AnalyticsPage({
           settlement_route: r.settlement_route,
           settlement_resolved_at: r.settlement_resolved_at,
           stripe_dispute_id: r.stripe_dispute_id,
+          service_type: r.service_type ?? "ride",
         })),
       );
     } finally {
@@ -1583,7 +1612,7 @@ export default function AnalyticsPage({
       else if (period === "month") startDate = startOfMonth(now);
       else startDate = startOfYear(now);
 
-      const columns = "id, ride_ref, status, completed_at, created_at, fare_final, transfer_amount_cents, driver_id, settlement_route, settlement_resolved_at, stripe_dispute_id, platform_fee_percent_at_completion, stripe_fee, stripe_charge_account_id, application_fee_cents, application_fee_returned_cents, stripe_processing_fee_cents, refunded_amount_cents, cancellation_fee, cancellation_vellon_fee, cancellation_fee_at";
+      const columns = "id, ride_ref, service_type, status, completed_at, created_at, fare_final, transfer_amount_cents, driver_id, settlement_route, settlement_resolved_at, stripe_dispute_id, platform_fee_percent_at_completion, stripe_fee, stripe_charge_account_id, application_fee_cents, application_fee_returned_cents, stripe_processing_fee_cents, refunded_amount_cents, cancellation_fee, cancellation_vellon_fee, cancellation_fee_at";
       const [completedRes, feeRes] = await Promise.all([
         supabase
           .from("rides")
@@ -1651,6 +1680,7 @@ export default function AnalyticsPage({
           settlement_route: settlementRouteOf(r) ?? "unsettled",
           settlement_resolved_at: r.settlement_resolved_at,
           stripe_dispute_id: r.stripe_dispute_id,
+          service_type: r.service_type ?? "ride",
         })),
       );
     } finally {
@@ -1844,11 +1874,12 @@ export default function AnalyticsPage({
     downloadCSV(
       // i18n-ok — a filename.
       `settlements-${period}-${settlementRouteFilter}.csv`,
-      [t("csv.date"), t("csv.rideRef"), t("csv.rideId"), t("csv.driver"), t("csv.fare"),
+      [t("csv.date"), t("csv.rideRef"), t("csv.tripType"), t("csv.rideId"), t("csv.driver"), t("csv.fare"),
        t("csv.settlementRoute"), t("csv.dispute"), t("csv.resolvedAt")],
       filteredSettlementRides.map((r) => [
         fmtDate(r.completed_at ?? r.created_at),
         r.ride_ref,
+        r.service_type === "delivery" ? t("analytics.typeDelivery") : t("analytics.typeRide"),
         r.id,
         r.driver_name,
         r.fare_final != null ? r.fare_final.toFixed(2) : "",
@@ -2337,11 +2368,24 @@ export default function AnalyticsPage({
     const rows = driverStats
       .map(
         (d) =>
-          `<tr><td>${esc(d.name)}</td><td>${d.rides}</td><td>$${d.earnings.toFixed(2)}</td><td>$${d.cashEarnings.toFixed(2)}</td><td>$${d.cardEarnings.toFixed(2)}</td><td>$${d.accountEarnings.toFixed(2)}</td><td>$${d.avgFare.toFixed(2)}</td><td>${d.cancelRate.toFixed(1)}%</td><td>${d.avgRating?.toFixed(1) ?? "—"}</td></tr>`,
+          `<tr><td>${esc(d.name)}</td><td>${d.rides}</td>${totals.showSplit ? `<td>${d.deliveries}</td>` : ""}<td>$${d.earnings.toFixed(2)}</td><td>$${d.cashEarnings.toFixed(2)}</td><td>$${d.cardEarnings.toFixed(2)}</td><td>$${d.accountEarnings.toFixed(2)}</td><td>$${d.avgFare.toFixed(2)}</td><td>${d.cancelRate.toFixed(1)}%</td><td>${d.avgRating?.toFixed(1) ?? "—"}</td></tr>`,
       )
       .join("");
     const periodLabel = t(`analytics.period.${period}`);
     const chartSVG = buildRevenueSVG();
+    const cols = totals.showSplit ? 10 : 9;
+    // Rides / Deliveries / Total (slice 10a), only where there are deliveries.
+    const money = (n: number) => `$${n.toFixed(2)}`;
+    const r = totals.ride, dl = totals.delivery;
+    const splitTable = totals.showSplit ? `
+      <div class="section-title">${esc(t("analytics.ridesAndDeliveries"))}</div>
+      <table style="margin-bottom:24px"><thead><tr><th></th><th>${esc(t("analytics.splitRides"))}</th><th>${esc(t("analytics.splitDeliveries"))}</th><th>${esc(t("analytics.splitTotal"))}</th></tr></thead><tbody>
+        <tr><td>${esc(t("analytics.splitCompleted"))}</td><td>${r.completed}</td><td>${dl.completed}</td><td>${r.completed + dl.completed}</td></tr>
+        <tr><td>${esc(t("analytics.splitFares"))}</td><td>${money(r.revenue - r.cancelFees)}</td><td>${money(dl.revenue - dl.cancelFees)}</td><td>${money(totals.revenue - r.cancelFees - dl.cancelFees)}</td></tr>
+        <tr><td>${esc(t("analytics.splitCancelFees"))}</td><td>${money(r.cancelFees)}</td><td>${money(dl.cancelFees)}</td><td>${money(r.cancelFees + dl.cancelFees)}</td></tr>
+        <tr><td><strong>${esc(t("stats.revenue"))}</strong></td><td><strong>${money(r.revenue)}</strong></td><td><strong>${money(dl.revenue)}</strong></td><td><strong>${money(totals.revenue)}</strong></td></tr>
+      </tbody></table>
+      <p class="sub">${esc(t("analytics.splitVellonNote"))}</p>` : "";
     printReport(
       t("analytics.revenueReportTitle", { company: label }),
       `
@@ -2356,11 +2400,13 @@ export default function AnalyticsPage({
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.cardRides"))}</div><div class="kpi-value">$${totals.cardRevenue.toFixed(2)}</div></div>
         ${totals.accountRides > 0 ? `<div class="kpi"><div class="kpi-label">${esc(t("analytics.accountRides"))}</div><div class="kpi-value">$${totals.accountRevenue.toFixed(2)}</div></div>` : ""}
       </div>
+      <p class="sub">${esc(t("analytics.countedOnCompletion", { zone: companyTimeZone() }))}</p>
+      ${splitTable}
       ${chartSVG ? `<div class="section-title">${esc(t("analytics.revenueOverTime"))}${period === "today" ? ` · ${esc(t("analytics.byHour"))}` : ""}</div><div style="margin-bottom:24px">${chartSVG}</div>` : ""}
       <div class="section-title">${esc(t("analytics.driverEarningsFor", { period: periodLabel }))}</div>
-      <table><thead><tr class="pg-spacer"><td colspan="9"></td></tr><tr><th>${esc(t("csv.driver"))}</th><th>${esc(t("csv.rides"))}</th><th>${esc(t("csv.earnings"))}</th><th>${esc(t("rideDetail.cash"))}</th><th>${esc(t("rideDetail.card"))}</th><th>${esc(t("rideDetail.account"))}</th><th>${esc(t("csv.avgFare"))}</th><th>${esc(t("csv.cancelRate"))}</th><th>${esc(t("csv.avgRating"))}</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan='9' style='color:#9ca3af'>${esc(t("analytics.noDataPeriod"))}</td></tr>`}</tbody>
-      <tfoot><tr class="pg-spacer-foot"><td colspan="9"></td></tr></tfoot></table>
+      <table><thead><tr class="pg-spacer"><td colspan="${cols}"></td></tr><tr><th>${esc(t("csv.driver"))}</th><th>${esc(t("csv.rides"))}</th>${totals.showSplit ? `<th>${esc(t("analytics.splitDeliveries"))}</th>` : ""}<th>${esc(t("csv.earnings"))}</th><th>${esc(t("rideDetail.cash"))}</th><th>${esc(t("rideDetail.card"))}</th><th>${esc(t("rideDetail.account"))}</th><th>${esc(t("csv.avgFare"))}</th><th>${esc(t("csv.cancelRate"))}</th><th>${esc(t("csv.avgRating"))}</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan='${cols}' style='color:#9ca3af'>${esc(t("analytics.noDataPeriod"))}</td></tr>`}</tbody>
+      <tfoot><tr class="pg-spacer-foot"><td colspan="${cols}"></td></tr></tfoot></table>
       ${approvalBlock()}
     `,
       label,
@@ -2516,6 +2562,8 @@ export default function AnalyticsPage({
       [
         t("csv.driver"),
         t("csv.rides"),
+        // Deliveries beside rides (slice 10a), only where there are some.
+        ...(totals.showSplit ? [t("analytics.splitDeliveries"), t("csv.deliveryRevenue")] : []),
         t("csv.earnings"),
         t("rideDetail.cash"),
         t("rideDetail.card"),
@@ -2528,6 +2576,7 @@ export default function AnalyticsPage({
       driverStats.map((d) => [
         d.name,
         String(d.rides),
+        ...(totals.showSplit ? [String(d.deliveries), `$${d.deliveryEarnings.toFixed(2)}`] : []),
         `$${d.earnings.toFixed(2)}`,
         `$${d.cashEarnings.toFixed(2)}`,
         `$${d.cardEarnings.toFixed(2)}`,
@@ -2889,11 +2938,16 @@ export default function AnalyticsPage({
       }}>
         <div style={{ color: "var(--c-text-2)", marginBottom: 5 }}>{label}</div>
         <div style={{ fontSize: 17, fontWeight: 700, color: "var(--c-brand)" }}>
-          ${payload[0].value.toFixed(2)}
+          ${Number(d.revenue ?? 0).toFixed(2)}
         </div>
         <div style={{ color: "var(--c-text-2)", marginTop: 3 }}>
           {t("analytics.ridesCount", { count: d.rides })}
         </div>
+        {Number(d.deliveryRevenue ?? 0) > 0 && (
+          <div style={{ color: "var(--c-text-2)", marginTop: 3 }}>
+            {t("analytics.splitRides")} ${Number(d.rideRevenue ?? 0).toFixed(2)} · {t("analytics.splitDeliveries")} ${Number(d.deliveryRevenue).toFixed(2)}
+          </div>
+        )}
       </div>
     );
   }
@@ -3245,6 +3299,9 @@ export default function AnalyticsPage({
                 </div>
               </div>
 
+              <div style={{ fontSize: 12, color: "var(--c-text-2)", margin: "-6px 0 12px" }}>
+                {t("analytics.countedOnCompletion", { zone: companyTimeZone() })}
+              </div>
               {revenueLoading ? (
                 <div className="an-loading">{t("common.loading")}</div>
               ) : (
@@ -3334,6 +3391,82 @@ export default function AnalyticsPage({
                       </div>
                     </div>
                   </div>
+
+                  {/* Rides and deliveries (courier slice 10a): shown when the
+                      company has courier on or had a delivery this year, so a
+                      rides-only company sees the page it always had. */}
+                  {totals.showSplit && (
+                    <div className="an-chart-card" style={{ marginBottom: 16 }}>
+                      <div className="an-chart-title">
+                        {t("analytics.ridesAndDeliveries")} · {periodPhrase}
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+                        {([
+                          ["ride", t("analytics.splitRides"), totals.ride],
+                          ["delivery", t("analytics.splitDeliveries"), totals.delivery],
+                        ] as const).map(([key, title, sp]) => (
+                          <div
+                            key={key}
+                            style={{
+                              background: "var(--c-bg)",
+                              borderRadius: 10,
+                              padding: "14px 16px",
+                              border: "1px solid var(--c-border-subtle)",
+                            }}
+                          >
+                            <div style={{ fontSize: 10, color: "var(--c-text-2)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>
+                              {title}
+                            </div>
+                            <div style={{ fontSize: 22, fontWeight: 700, color: "var(--c-text)" }}>
+                              ${sp.revenue.toFixed(2)}
+                            </div>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginTop: 10, fontSize: 11, color: "var(--c-text-2)" }}>
+                              <div>
+                                {t("analytics.splitCompleted")}
+                                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>{sp.completed}</div>
+                              </div>
+                              <div>
+                                {t("csv.avgFare")}
+                                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>${sp.avgFare.toFixed(2)}</div>
+                              </div>
+                              <div>
+                                {t("analytics.splitCancelFees")}
+                                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>
+                                  ${sp.cancelFees.toFixed(2)} · {sp.cancelFeeCount}
+                                </div>
+                              </div>
+                              {key === "ride" ? (
+                                <div>
+                                  {t("analytics.splitShare")}
+                                  <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>
+                                    {totals.revenue > 0 ? Math.round((sp.revenue / totals.revenue) * 100) : 0}%
+                                  </div>
+                                </div>
+                              ) : (
+                                <>
+                                  <div>
+                                    {t("analytics.splitPriority")}
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>{sp.priority}</div>
+                                  </div>
+                                  <div>
+                                    {t("analytics.splitReturned")}
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>{sp.returned}</div>
+                                  </div>
+                                  <div>
+                                    {t("analytics.splitKept")}
+                                    <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>{sp.kept}</div>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ fontSize: 11, color: "var(--c-text-2)", marginTop: 10 }}>
+                        {t("analytics.splitVellonNote")}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Cash vs card split */}
                   <div className="an-chart-card" style={{ marginBottom: 16 }}>
@@ -3489,6 +3622,18 @@ export default function AnalyticsPage({
                     <div className="an-chart-title">
                       {t("analytics.revenueOverTime")}{period === "today" ? ` · ${t("analytics.byHour")}` : ""}
                     </div>
+                    {totals.showSplit && (
+                      <div style={{ display: "flex", gap: 16, fontSize: 11, color: "var(--c-text-2)", marginBottom: 8 }}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 10, height: 10, borderRadius: 2, background: tc.brandFill }} />
+                          {period === "today" ? t("analytics.splitRides") : t("analytics.splitAllTrips")}
+                        </span>
+                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 10, height: 10, borderRadius: 2, background: tc.text2 }} />
+                          {t("analytics.splitDeliveries")}
+                        </span>
+                      </div>
+                    )}
                     {(period === "today" ? hourlyData : dailyData).length === 0 ? (
                       <div className="an-no-data">
                         {t("analytics.noCompletedRides")}
@@ -3512,7 +3657,14 @@ export default function AnalyticsPage({
                             width={40}
                           />
                           <Tooltip content={<RevenueTooltip />} cursor={{ fill: "var(--c-surface-sel)" }} />
-                          <Bar dataKey="revenue" fill={tc.brandFill} radius={[3, 3, 0, 0]} maxBarSize={32} />
+                          {totals.showSplit ? (
+                            <>
+                              <Bar dataKey="rideRevenue" stackId="rev" fill={tc.brandFill} maxBarSize={32} />
+                              <Bar dataKey="deliveryRevenue" stackId="rev" fill={tc.text2} radius={[3, 3, 0, 0]} maxBarSize={32} />
+                            </>
+                          ) : (
+                            <Bar dataKey="revenue" fill={tc.brandFill} radius={[3, 3, 0, 0]} maxBarSize={32} />
+                          )}
                         </BarChart>
                       </ResponsiveContainer>
                     ) : (
@@ -3540,6 +3692,17 @@ export default function AnalyticsPage({
                             width={40}
                           />
                           <Tooltip content={<RevenueTooltip />} />
+                          {totals.showSplit && (
+                            <Area
+                              type="monotone"
+                              dataKey="deliveryRevenue"
+                              stroke={tc.text2}
+                              strokeWidth={2}
+                              fill={tc.text2}
+                              fillOpacity={0.35}
+                              dot={false}
+                            />
+                          )}
                           <Area
                             type="monotone"
                             dataKey="revenue"
@@ -3568,6 +3731,7 @@ export default function AnalyticsPage({
                             {[
                               "csv.driver",
                               "csv.rides",
+                              ...(totals.showSplit ? ["analytics.splitDeliveries"] : []),
                               "csv.earnings",
                               "rideDetail.cash",
                               "rideDetail.card",
@@ -3594,6 +3758,7 @@ export default function AnalyticsPage({
                             >
                               <td className="an-td primary">{d.name}</td>
                               <td className="an-td">{d.rides}</td>
+                              {totals.showSplit && <td className="an-td">{d.deliveries}</td>}
                               <td className="an-td green">
                                 ${d.earnings.toFixed(2)}
                               </td>
@@ -4505,6 +4670,7 @@ export default function AnalyticsPage({
                         {([
                           "date",
                           "ride",
+                          "type",
                           "driver",
                           "fare",
                           "route",
@@ -4539,6 +4705,9 @@ export default function AnalyticsPage({
                               title={row.id}
                             >
                               {formatRideRef(row.ride_ref)}
+                            </td>
+                            <td className="an-td">
+                              {row.service_type === "delivery" ? t("analytics.typeDelivery") : t("analytics.typeRide")}
                             </td>
                             <td className="an-td primary">{row.driver_name}</td>
                             <td className="an-td" style={{ color: "var(--c-text)", fontWeight: 600 }}>

@@ -8164,8 +8164,26 @@ export default function DashboardPage({
                           const pays = rideDetail.status === "completed" || rideDetail.payment_method !== "cash"
                             ? fare + fee
                             : Math.ceil(fare + fee);
+                          // A delivery's booking fee carries Vellon's courier fee and,
+                          // when sent Priority, the Priority fee (slice 10a): shown
+                          // pre-tax so the company sees they aren't its money.
+                          const vellonFlat = Number(rideDetail.vellon_ride_fee ?? 0);
+                          const priorityFee = Number(rideDetail.priority_fee ?? 0);
+                          const vellonRow: [string, string][] =
+                            rideDetail.service_type === "delivery" && !rideDetail.booking_fee_waived && vellonFlat > 0
+                              ? [[
+                                  t("rideDetail.vellonFees"),
+                                  priorityFee > 0
+                                    ? t("rideDetail.vellonFeesPriority", {
+                                        courier: (vellonFlat - priorityFee).toFixed(2),
+                                        priority: priorityFee.toFixed(2),
+                                      })
+                                    : t("rideDetail.vellonFeesCourier", { courier: vellonFlat.toFixed(2) }),
+                                ]]
+                              : [];
                           return [
                             [t("booking.bookingFee"), `$${fee.toFixed(2)}`],
+                            ...vellonRow,
                             [t("rideDetail.passengerPays"), `$${pays.toFixed(2)}`],
                           ];
                         })()

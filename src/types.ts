@@ -85,6 +85,11 @@ export interface Ride {
   // Passenger booking fee (mgcj-app booking-fee-design.md), tax-included.
   // Cash, once completed: includes the round-up. NULL = no fee.
   booking_fee?: number | string | null;
+  // Vellon's flat fee frozen at booking (a delivery's courier fee, plus the
+  // Priority fee); priority_fee is the Priority part of it. Server-owned.
+  vellon_ride_fee?: number | string | null;
+  priority_fee?: number | string | null;
+  booking_fee_waived?: boolean | null;
   // "Change price": set by edit-ride, with the reason and the usual fare.
   fare_custom?: boolean | null;
   fare_custom_reason?: string | null;

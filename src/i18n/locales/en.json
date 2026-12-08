@@ -74,7 +74,8 @@
       "rides": "Rides",
       "route": "Route",
       "share": "Share",
-      "status": "Status"
+      "status": "Status",
+      "type": "Type"
     },
     "collectFromDrivers": "Collect from drivers",
     "completedRides": "Completed rides",
@@ -190,7 +191,23 @@
     "howPaid": "How rides were paid",
     "accountRides": "Account rides",
     "billedToBusinesses": "Billed to businesses, paid on their statements",
-    "accountColumnNote": "Account: fares on account rides the driver drove. They collected nothing, so this is what you owe them on top of card payouts."
+    "accountColumnNote": "Account: fares on account rides the driver drove. They collected nothing, so this is what you owe them on top of card payouts.",
+    "ridesAndDeliveries": "Rides and deliveries",
+    "splitRides": "Rides",
+    "splitDeliveries": "Deliveries",
+    "splitAllTrips": "All trips",
+    "splitTotal": "Total",
+    "splitCompleted": "Completed",
+    "splitFares": "Fares",
+    "splitCancelFees": "Cancellation fees",
+    "splitShare": "Share of revenue",
+    "splitPriority": "Sent Priority",
+    "splitReturned": "Returned to sender",
+    "splitKept": "Failed, kept by you",
+    "splitVellonNote": "Your fares only. The courier fee and the Priority fee are added to the sender's total and go to Vellon, not your company.",
+    "countedOnCompletion": "Money is counted on the day each trip was completed (or a cancellation fee was charged), in your company's time zone ({{zone}}). Cancel rate counts bookings made in the period.",
+    "typeRide": "Ride",
+    "typeDelivery": "Delivery"
   },
   "announcements": {
     "new": "New announcement",
@@ -505,7 +522,9 @@
     "rides": "Rides",
     "route": "Route",
     "settlementRoute": "Settlement route",
-    "time": "Time"
+    "time": "Time",
+    "deliveryRevenue": "Delivery revenue",
+    "tripType": "Type"
   },
   "discounts": {
     "amountDollars": "Amount ($)",
@@ -1088,7 +1107,10 @@
     "account": "Account",
     "accountNamed": "Account: {{name}}",
     "cancellationFee": "Cancellation fee",
-    "cancellationFeeValue": "{{total}} charged ({{company}} yours + {{vellon}} Vellon fee)"
+    "cancellationFeeValue": "{{total}} charged ({{company}} yours + {{vellon}} Vellon fee)",
+    "vellonFees": "Vellon fees",
+    "vellonFeesCourier": "Courier fee ${{courier}} · in the booking fee, paid by the sender, not your company",
+    "vellonFeesPriority": "Courier fee ${{courier}} + Priority fee ${{priority}} · in the booking fee, paid by the sender, not your company"
   },
   "rideEdit": {
     "dropoffAddress": "Drop-off address",
