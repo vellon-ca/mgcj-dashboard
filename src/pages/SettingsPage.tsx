@@ -8,11 +8,15 @@ import { invokeFunction } from "../lib/invokeFunction";
 import CardPaymentsSection from "../components/CardPaymentsSection";
 import { logDispatchEvent } from "../lib/logDispatchEvent";
 import ServiceAreasSection from "../components/ServiceAreasSection";
+import CourierSettingsSection from "../components/CourierSettingsSection";
+import type { RosterDriver } from "../lib/driverRanking";
 
 interface Props {
   companyId: string;
   adminId: string;
   isAdmin: boolean;
+  /** DashboardPage's live roster, for Settings → Courier's driver list. */
+  drivers: RosterDriver[];
 }
 
 type Section =
@@ -21,6 +25,7 @@ type Section =
   | "vehicle_classes"
   | "numbering"
   | "payments"
+  | "courier"
   | "language"
   | "support"
   | "team";
@@ -106,7 +111,7 @@ function iconEmoji(slug: string | null): string {
   return CLASS_ICON_CHOICES.find(c => c.slug === slug)?.emoji ?? "\u{1F697}";
 }
 
-export default function SettingsPage({ companyId, adminId, isAdmin }: Props) {
+export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: Props) {
   const { t } = useTranslation();
   const { localeMode, setLocaleMode, available } = useLocale();
   const SECTIONS: { id: Section; label: string }[] = isAdmin
@@ -116,11 +121,14 @@ export default function SettingsPage({ companyId, adminId, isAdmin }: Props) {
         { id: "vehicle_classes", label: t("settings.sections.vehicleClasses") },
         { id: "numbering", label: t("settings.sections.numbering") },
         { id: "payments", label: t("settings.sections.payments") },
+        { id: "courier", label: t("courier.title") },
         { id: "language", label: t("language.title") },
         { id: "team", label: t("settings.sections.team") },
         { id: "support", label: t("settings.sections.support") },
       ]
     : [
+        // Read-only for dispatch: who takes deliveries (Victor, 2026-12-07).
+        { id: "courier", label: t("courier.title") },
         { id: "language", label: t("language.title") },
         { id: "support", label: t("settings.sections.support") },
       ];
@@ -1151,6 +1159,10 @@ export default function SettingsPage({ companyId, adminId, isAdmin }: Props) {
 
 
           {section === "payments" && <CardPaymentsSection companyId={companyId} />}
+
+          {section === "courier" && (
+            <CourierSettingsSection companyId={companyId} adminId={adminId} isAdmin={isAdmin} drivers={drivers} />
+          )}
 
           {section === "numbering" && (
             <>

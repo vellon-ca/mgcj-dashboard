@@ -54,7 +54,11 @@ export type DispatchEventType =
   | "staff.updated"
   | "staff.deactivated"
   | "staff.reactivated"
-  | "settlement.resolved";
+  | "settlement.resolved"
+  // Courier (mgcj-app 20261207010000).
+  | "settings.courier_updated"
+  | "driver.deliveries_updated"
+  | "delivery.pin_viewed";
 
 export async function logDispatchEvent(params: {
   companyId: string;

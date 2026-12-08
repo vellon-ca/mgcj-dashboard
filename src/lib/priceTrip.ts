@@ -21,6 +21,10 @@ export async function priceTrip(args: {
   metres: number;
   vehicleClassId: string | null;
   paymentMethod: string;
+  // Courier: an existing delivery's id. price_trip then reads the ride's
+  // service type and item size itself and prices it on the courier tariff
+  // (mgcj-app 20261207000000), as edit-ride will on save. Rides omit it.
+  deliveryRideId?: string | null;
 }): Promise<number | null> {
   const { data, error } = await supabase.rpc("price_trip", {
     p_company_id: args.companyId,
@@ -30,6 +34,7 @@ export async function priceTrip(args: {
     p_dropoff_lng: args.dropoff.lng,
     p_metres: args.metres,
     p_vehicle_class_id: args.vehicleClassId || null,
+    ...(args.deliveryRideId ? { p_ride_id: args.deliveryRideId } : {}),
   });
   if (error || !data) {
     console.error("[priceTrip] price_trip failed:", error);

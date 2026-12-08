@@ -18,6 +18,10 @@ export type FareQuote = {
   area: { id: string; name: string; mode: "flat" | "percent"; amount: number } | null;
   polyline: string | null;
   custom_fare?: number | null;
+  // Courier (mgcj-app 20261207000000): a delivery quote prices every item size
+  // at once; class_fares is empty on one.
+  service_type?: "ride" | "delivery";
+  size_fares?: Record<string, number> | null;
 };
 
 /** A quote plus when it expires and the exact points it was asked for. */
@@ -41,17 +45,30 @@ export async function requestFareQuote(
   // the ride is created at it in one write (fare_custom), never at the usual
   // price first. Always a fresh quote.
   custom?: { fare: number; reason: string },
+  // A delivery is quoted on the courier tariff, per item size. Sent only for
+  // a delivery, so a ride's call is unchanged. onRefusal hears quote-fare's
+  // reason (courier_off, no_price, …) when it says no.
+  opts?: { serviceType?: "ride" | "delivery"; onRefusal?: (reason: string) => void },
 ): Promise<HeldFareQuote | null> {
-  const { data, error } = await invokeFunction<FareQuote & { ok?: boolean }>("quote-fare", {
+  const delivery = opts?.serviceType === "delivery";
+  const { data, error } = await invokeFunction<FareQuote & { ok?: boolean; reason?: string }>("quote-fare", {
     pickup_lat: pickup.lat,
     pickup_lng: pickup.lng,
     dropoff_lat: dropoff.lat,
     dropoff_lng: dropoff.lng,
     ...(renewOf ? { renew_of: renewOf } : {}),
     ...(custom ? { custom_fare: custom.fare, custom_reason: custom.reason } : {}),
+    ...(delivery ? { service_type: "delivery" } : {}),
   });
+  if (!error && data && data.ok === false && data.reason) opts?.onRefusal?.(data.reason);
   if (error || !data?.ok || !data.quote_id) return null;
-  return { ...data, expiresAt: Date.now() + data.expires_in_ms, pickup, dropoff };
+  return { ...data, service_type: data.service_type ?? "ride", expiresAt: Date.now() + data.expires_in_ms, pickup, dropoff };
+}
+
+/** A delivery quote's fare for an item size (null: not quoted for it). */
+export function quotedSizeFare(q: FareQuote, size: string): number | null {
+  const f = q.size_fares?.[size];
+  return f != null ? Number(f) : null;
 }
 
 /** The quote's pre-discount fare for a vehicle class (none = unclassed). */

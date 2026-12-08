@@ -68,5 +68,12 @@ r = rankDrivers({ ride: { pickup_lat: P.lat, pickup_lng: P.lng, scheduled_at: to
 ok('later: tokenless labelled, not demoted', !r.ranked[0].demoted && r.ranked[0].issues.includes('unreachable'))
 r = rankDrivers({ ride: { pickup_lat: P.lat, pickup_lng: P.lng, scheduled_at: tomorrow, driver_id: 'near' }, drivers, busyDriverIds: busy, vehicleClasses: [], now })
 ok('current driver flagged', r.ranked.find(x => x.driver.id === 'near').current && r.ranked.filter(x => x.current).length === 1)
+// Courier (slice 4): a delivery lists only drivers who take deliveries —
+// hidden, not demoted — and ignores class and wheelchair.
+const dv = [mk('takes', 2, { accepts_deliveries: true, seats: 7 }), mk('optedOut', 1, { accepts_deliveries: false }), mk('legacy', 0.5)]
+r = rankDrivers({ ride: { pickup_lat: P.lat, pickup_lng: P.lng, service_type: 'delivery', vehicle_class_id: 'van', requires_wheelchair: true }, drivers: dv, busyDriverIds: new Set(), vehicleClasses: classes, now })
+ok('delivery: only eligible drivers listed, class/wheelchair ignored', JSON.stringify(ids(r)) === JSON.stringify(['takes']) && r.ranked[0].issues.length === 0, ids(r))
+r = rankDrivers({ ride: { pickup_lat: P.lat, pickup_lng: P.lng, service_type: 'ride' }, drivers: dv, busyDriverIds: new Set(), vehicleClasses: [], now })
+ok('ride: delivery opt-out irrelevant', r.ranked.length === 3, ids(r))
 console.log(`${pass} pass, ${fail} fail`)
 if (fail) process.exit(1)

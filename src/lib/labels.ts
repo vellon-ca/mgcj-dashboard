@@ -57,6 +57,8 @@ export const CANCEL_REASON_KEYS: Record<string, string> = {
   passenger_no_show: "cancelReason.passengerNoShow",
   system_cancelled: "cancelReason.systemCancelled",
   payment_unresolved: "cancelReason.paymentUnresolved",
+  // Courier: the driver couldn't take the item at the pickup (no fee).
+  item_refused: "cancelReason.itemRefused",
 };
 
 export const SETTLEMENT_ROUTE_KEYS: Record<string, string> = {
