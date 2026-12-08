@@ -1942,7 +1942,8 @@
       "recipient_absent": "Destinataire absent",
       "recipient_refused": "Refusé par le destinataire",
       "address_unreachable": "Adresse inaccessible",
-      "driver_unable": "Le chauffeur n'a pas pu continuer"
+      "driver_unable": "Le chauffeur n'a pas pu continuer",
+      "sent_back": "Renvoyé par l'expéditeur"
     },
     "refusedReason": {
       "prohibited": "article interdit",
@@ -1958,6 +1959,14 @@
     "hidePin": "Masquer",
     "pinFailed": "Impossible de charger le NIP. Réessayer",
     "pinHint": "Ne le lisez qu'à l'expéditeur ou au destinataire. Chaque consultation est enregistrée.",
-    "kg": "kg"
+    "kg": "kg",
+    "returnOf": "Retour de",
+    "openOriginal": "Ouvrir la livraison d'origine",
+    "heldByCompany": "Personne ne l'a repris : le chauffeur a laissé le colis à l'entreprise à {{time}}. Contactez l'expéditeur.",
+    "tagHeld": "Gardé par l'entreprise",
+    "tagReturn": "Retour",
+    "tagNotDelivered": "Non livré",
+    "tagReturnUnpaid": "Retour non payé",
+    "returnUnpaid": "La carte de l'expéditeur a été refusée pour ce retour. Il a eu lieu sans paiement : faites-le régler par l'expéditeur."
   }
 }

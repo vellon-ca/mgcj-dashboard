@@ -38,10 +38,14 @@ export interface RideDelivery {
   item_refused_reason: string | null;
   return_ride_id: string | null;
   sms_opted_out: boolean;
+  /** Slice 8c: on a RETURN, the failed original it brings back. */
+  return_of_ride_id: string | null;
+  /** Slice 8c: a return nobody took back, left with the company. */
+  held_by_company_at: string | null;
 }
 
 // i18n-ok — a PostgREST column list, not copy.
-export const RIDE_DELIVERY_COLUMNS = "ride_id, item_description, item_size, handling_notes, pickup_contact_name, pickup_contact_phone, recipient_name, recipient_phone, proof_mode, pin_verified_at, pin_waived_at, picked_up_at, delivered_at, received_by_name, failure_reason, item_refused_reason, return_ride_id, sms_opted_out";
+export const RIDE_DELIVERY_COLUMNS = "ride_id, item_description, item_size, handling_notes, pickup_contact_name, pickup_contact_phone, recipient_name, recipient_phone, proof_mode, pin_verified_at, pin_waived_at, picked_up_at, delivered_at, received_by_name, failure_reason, item_refused_reason, return_ride_id, sms_opted_out, return_of_ride_id, held_by_company_at";
 
 // The Vellon base list (decision 7): fixed, companies add to it but can never
 // loosen it. Keys under courier.prohibited.*. The passenger app's list (slice

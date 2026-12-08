@@ -23,9 +23,11 @@ interface Props {
   dispatcherId: string;
   /** Open the linked return ride, when there is one. */
   onOpenRide?: (rideId: string) => void;
+  /** Slice 8c: this return's card was refused; it went ahead unpaid. */
+  returnUnpaid?: boolean;
 }
 
-export default function DeliveryDetails({ rideId, delivery, companyId, dispatcherId, onOpenRide }: Props) {
+export default function DeliveryDetails({ rideId, delivery, companyId, dispatcherId, onOpenRide, returnUnpaid }: Props) {
   const { t } = useTranslation();
   const [pin, setPin] = useState<string | null>(null);
   const [pinBusy, setPinBusy] = useState(false);
@@ -99,6 +101,18 @@ export default function DeliveryDetails({ rideId, delivery, companyId, dispatche
             (d.item_refused_reason ? ` · ${t(`courier.refusedReason.${d.item_refused_reason}`)}` : "")
           }
         />
+      )}
+      {d.return_of_ride_id && (
+        <div className="dl-row">
+          <span className="dl-label">{t("courier.returnOf")}</span>
+          <button type="button" className="dl-link" onClick={() => onOpenRide?.(d.return_of_ride_id!)}>
+            {t("courier.openOriginal")}
+          </button>
+        </div>
+      )}
+      {returnUnpaid && <div className="dl-warn">{t("courier.returnUnpaid")}</div>}
+      {d.held_by_company_at && (
+        <div className="dl-warn">{t("courier.heldByCompany", { time: time(d.held_by_company_at) })}</div>
       )}
       {d.return_ride_id && (
         <div className="dl-row">

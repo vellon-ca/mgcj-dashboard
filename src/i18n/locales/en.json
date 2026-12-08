@@ -1942,7 +1942,8 @@
       "recipient_absent": "Recipient not there",
       "recipient_refused": "Recipient refused it",
       "address_unreachable": "Address unreachable",
-      "driver_unable": "Driver couldn't continue"
+      "driver_unable": "Driver couldn't continue",
+      "sent_back": "Sent back by the sender"
     },
     "refusedReason": {
       "prohibited": "prohibited item",
@@ -1958,6 +1959,14 @@
     "hidePin": "Hide",
     "pinFailed": "Couldn't load the PIN. Try again",
     "pinHint": "Read it only to the sender or recipient. Each view is logged.",
-    "kg": "kg"
+    "kg": "kg",
+    "returnOf": "Return of",
+    "openOriginal": "Open the original delivery",
+    "heldByCompany": "Nobody took it back: the driver left the package with the company at {{time}}. Contact the sender.",
+    "tagHeld": "Held by company",
+    "tagReturn": "Return",
+    "tagNotDelivered": "Not delivered",
+    "tagReturnUnpaid": "Return not paid",
+    "returnUnpaid": "The sender's card was refused for this return. It went ahead unpaid: collect it from the sender."
   }
 }

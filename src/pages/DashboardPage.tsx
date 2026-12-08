@@ -1411,9 +1411,41 @@ function AccountBadge({ name }: { name: string }) {
 
 // A delivery on a ride card: package glyph + size (courier, slice 4). Reuses
 // the account badge's chip so a card carries one consistent kind of tag.
-function DeliveryBadge({ ride }: { ride: { delivery?: { item_size?: string } | null } }) {
+// Slice 8c: a return whose card was refused went ahead with no hold
+// (Victor, 2026-12-08). The company collects it.
+function returnUnpaid(ride: {
+  payment_method?: string | null;
+  payment_status?: string | null;
+  delivery?: { return_of_ride_id?: string | null } | null;
+}): boolean {
+  return !!ride.delivery?.return_of_ride_id && ride.payment_method === "card" && ride.payment_status === "failed";
+}
+
+function DeliveryBadge({ ride }: {
+  ride: {
+    status?: string;
+    payment_method?: string | null;
+    payment_status?: string | null;
+    delivery?: {
+      item_size?: string;
+      failure_reason?: string | null;
+      return_of_ride_id?: string | null;
+      held_by_company_at?: string | null;
+    } | null;
+  };
+}) {
   const { t } = useTranslation();
   const size = ride.delivery?.item_size;
+  // Slice 8c: a completed delivery is not always delivered.
+  const note = ride.delivery?.held_by_company_at
+    ? t("courier.tagHeld")
+    : returnUnpaid(ride)
+      ? t("courier.tagReturnUnpaid")
+    : ride.delivery?.return_of_ride_id
+      ? t("courier.tagReturn")
+      : ride.status === "completed" && ride.delivery?.failure_reason
+        ? t("courier.tagNotDelivered")
+        : null;
   return (
     <span className="db-acct-badge" title={t("courier.serviceDelivery")}>
       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1424,6 +1456,7 @@ function DeliveryBadge({ ride }: { ride: { delivery?: { item_size?: string } | n
       <span className="db-acct-badge-name">
         {t("courier.serviceDelivery")}
         {size ? ` · ${t(`courier.size.${size}`)}` : ""}
+        {note ? ` · ${note}` : ""}
       </span>
     </span>
   );
@@ -7031,6 +7064,7 @@ export default function DashboardPage({
                         key={rd.id}
                         rideId={rd.id}
                         delivery={rd.delivery}
+                        returnUnpaid={returnUnpaid(rd)}
                         companyId={profile.company_id!}
                         dispatcherId={profile.id}
                         onOpenRide={openRideById}
@@ -8021,6 +8055,7 @@ export default function DashboardPage({
                     key={rideDetail.id}
                     rideId={rideDetail.id}
                     delivery={rideDetail.delivery}
+                    returnUnpaid={returnUnpaid(rideDetail)}
                     companyId={profile.company_id!}
                     dispatcherId={profile.id}
                     onOpenRide={openRideById}
