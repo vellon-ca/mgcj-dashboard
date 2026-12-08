@@ -1457,7 +1457,11 @@ function returnUnpaid(ride: {
   payment_status?: string | null;
   delivery?: { return_of_ride_id?: string | null } | null;
 }): boolean {
-  return !!ride.delivery?.return_of_ride_id && ride.payment_method === "card" && ride.payment_status === "failed";
+  // Courier slice 11: an account delivery's return is held on the business's
+  // card and fails the same way.
+  return !!ride.delivery?.return_of_ride_id
+    && (ride.payment_method === "card" || ride.payment_method === "account")
+    && ride.payment_status === "failed";
 }
 
 function DeliveryBadge({ ride }: {
