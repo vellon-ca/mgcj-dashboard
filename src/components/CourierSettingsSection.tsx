@@ -40,7 +40,6 @@ interface CourierRow {
   courier_minimum: number | null;
   courier_large_surcharge: number;
   courier_hours: CourierHours;
-  courier_no_show_fee: number;
   courier_max_weight_kg: number;
   courier_max_value: number;
   courier_prohibited_extra: string[];
@@ -50,7 +49,7 @@ interface CourierRow {
 }
 
 // i18n-ok — a PostgREST column list, not copy.
-const COLUMNS = "courier_enabled, courier_pricing, courier_base, courier_per_km, courier_minimum, courier_large_surcharge, courier_hours, courier_no_show_fee, courier_max_weight_kg, courier_max_value, courier_prohibited_extra, courier_new_drivers_allowed, courier_vellon_fee, courier_priority_fee";
+const COLUMNS = "courier_enabled, courier_pricing, courier_base, courier_per_km, courier_minimum, courier_large_surcharge, courier_hours, courier_max_weight_kg, courier_max_value, courier_prohibited_extra, courier_new_drivers_allowed, courier_vellon_fee, courier_priority_fee";
 
 const PENDING_MS = 10_000;
 
@@ -96,7 +95,6 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
   const [large, setLarge] = useState("0");
   const [alwaysOpen, setAlwaysOpen] = useState(true);
   const [days, setDays] = useState<Record<Weekday, DayHours>>(toDays(null));
-  const [noShow, setNoShow] = useState("0");
   const [maxWeight, setMaxWeight] = useState(String(MAX_WEIGHT_KG));
   const [maxValue, setMaxValue] = useState(String(MAX_VALUE));
   const [extra, setExtra] = useState("");
@@ -137,7 +135,6 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
       setLarge(str(c.courier_large_surcharge));
       setAlwaysOpen(c.courier_hours == null);
       setDays(toDays(c.courier_hours));
-      setNoShow(str(c.courier_no_show_fee));
       setMaxWeight(str(c.courier_max_weight_kg));
       setMaxValue(str(c.courier_max_value));
       setExtra((c.courier_prohibited_extra ?? []).join("\n"));
@@ -197,7 +194,6 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
         courier_minimum: num(minimum),
         courier_large_surcharge: num(large) ?? 0,
         courier_hours: alwaysOpen ? null : fromDays(days),
-        courier_no_show_fee: num(noShow) ?? 0,
         courier_max_weight_kg: weight,
         courier_max_value: value,
         courier_prohibited_extra: extras,
@@ -435,7 +431,6 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
             <span className="st-field-label">{t("courier.noShowFee")}</span>
             <span className="st-field-hint">{t("courier.noShowFeeHint")}</span>
           </div>
-          {money(noShow, setNoShow)}
         </div>
         {vellonFee != null && (
           <>
