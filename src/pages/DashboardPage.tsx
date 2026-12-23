@@ -67,6 +67,7 @@ import { mapStyle } from "../theme/tokens";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM, type CompanyFrame } from "../lib/serviceAreaFraming";
 import PhoneInput, { usePhoneField } from "../components/PhoneInput";
 import { formatPhoneDisplay } from "../lib/phone";
+import { currencySymbol } from "../lib/companyMoney";
 
 // Courier slice 8: off until deliveries can be billed to a business account.
 const DISPATCH_BOOKS_DELIVERIES = false;
@@ -6094,7 +6095,7 @@ export default function DashboardPage({
                 </div>
                 <div className="db-stat">
                   <span className="db-stat-value" style={{ color: "var(--c-green)" }}>
-                    ${stats.revenueToday.toFixed(2)}
+                    {currencySymbol()}{stats.revenueToday.toFixed(2)}
                   </span>
                   <span className="db-stat-label">{t("stats.revenue")}</span>
                 </div>
@@ -7493,17 +7494,17 @@ export default function DashboardPage({
                   </label>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "2px 0" }}>
                     <span style={{ color: "var(--c-text-2)" }}>{t("booking.fare")}</span>
-                    <span>{shownAccountQuote ? `$${shownAccountQuote.fare.toFixed(2)}` : "—"}</span>
+                    <span>{shownAccountQuote ? `${currencySymbol()}${shownAccountQuote.fare.toFixed(2)}` : "—"}</span>
                   </div>
                   {shownAccountQuote && shownAccountQuote.fee > 0 && (
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "2px 0" }}>
                       <span style={{ color: "var(--c-text-2)" }}>{t("booking.bookingFee")}</span>
-                      <span>${shownAccountQuote.fee.toFixed(2)}</span>
+                      <span>{currencySymbol()}{shownAccountQuote.fee.toFixed(2)}</span>
                     </div>
                   )}
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 600, padding: "4px 0", borderTop: "1px solid var(--c-border)", marginTop: 2 }}>
                     <span>{t("booking.billedTo", { name: bookAccount.account_name })}</span>
-                    <span>{shownAccountQuote ? `$${shownAccountQuote.total.toFixed(2)}` : "—"}</span>
+                    <span>{shownAccountQuote ? `${currencySymbol()}${shownAccountQuote.total.toFixed(2)}` : "—"}</span>
                   </div>
                   {bookAccountQuoteError ? (
                     <div style={{ fontSize: 11, color: "var(--c-amber-text)", marginTop: 4 }}>
@@ -7534,7 +7535,7 @@ export default function DashboardPage({
                       {bookCustom ? t("booking.usualFare") : t("booking.fare")}
                     </span>
                     <span style={bookCustom ? { color: "var(--c-text-2)" } : undefined}>
-                      {bookBaseFare != null ? `$${bookBaseFare.toFixed(2)}` : "—"}
+                      {bookBaseFare != null ? `${currencySymbol()}${bookBaseFare.toFixed(2)}` : "—"}
                     </span>
                   </div>
                   {bookCustom && (
@@ -7572,13 +7573,13 @@ export default function DashboardPage({
                   {bookQuote && bookQuote.fee > 0 && (
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "2px 0" }}>
                       <span style={{ color: "var(--c-text-2)" }}>{t("booking.bookingFee")}</span>
-                      <span>${bookQuote.fee.toFixed(2)}</span>
+                      <span>{currencySymbol()}{bookQuote.fee.toFixed(2)}</span>
                     </div>
                   )}
                   {bookQuote && (
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 600, padding: "4px 0", borderTop: "1px solid var(--c-border)", marginTop: 2 }}>
                       <span>{t("booking.passengerPays")}</span>
-                      <span>${bookQuote.pays.toFixed(2)}</span>
+                      <span>{currencySymbol()}{bookQuote.pays.toFixed(2)}</span>
                     </div>
                   )}
                   {isDelivery && !bookItemSize && !bookFareError && (
@@ -8150,13 +8151,13 @@ export default function DashboardPage({
                     [
                       t("rideDetail.fareEstimate"),
                       rideDetail.fare_estimate
-                        ? `$${rideDetail.fare_estimate.toFixed(2)}`
+                        ? `${currencySymbol()}${rideDetail.fare_estimate.toFixed(2)}`
                         : "—",
                     ],
                     [
                       t("rideDetail.fareFinal"),
                       rideDetail.fare_final
-                        ? `$${rideDetail.fare_final.toFixed(2)}`
+                        ? `${currencySymbol()}${rideDetail.fare_final.toFixed(2)}`
                         : "—",
                     ],
                     // The booking fee and what the passenger pays (fare + fee;
@@ -8186,9 +8187,9 @@ export default function DashboardPage({
                                 ]]
                               : [];
                           return [
-                            [t("booking.bookingFee"), `$${fee.toFixed(2)}`],
+                            [t("booking.bookingFee"), `${currencySymbol()}${fee.toFixed(2)}`],
                             ...vellonRow,
-                            [t("rideDetail.passengerPays"), `$${pays.toFixed(2)}`],
+                            [t("rideDetail.passengerPays"), `${currencySymbol()}${pays.toFixed(2)}`],
                           ];
                         })()
                       : []),
@@ -8210,7 +8211,7 @@ export default function DashboardPage({
                           [
                             t("rideDetail.vellonFee"),
                             settlementFigures(rideDetail).vellonFee != null
-                              ? `$${settlementFigures(rideDetail).vellonFee!.toFixed(2)}${
+                              ? `${currencySymbol()}${settlementFigures(rideDetail).vellonFee!.toFixed(2)}${
                                   settlementFigures(rideDetail).feeReturned
                                     ? ` (${t("rideDetail.vellonFeeReturned")})`
                                     : rideDetail.platform_fee_percent_at_completion != null
@@ -8223,20 +8224,20 @@ export default function DashboardPage({
                             ? ([
                                 [
                                   t("rideDetail.vellonFeeTax"),
-                                  `$${settlementFigures(rideDetail).feeTax.toFixed(2)}`,
+                                  `${currencySymbol()}${settlementFigures(rideDetail).feeTax.toFixed(2)}`,
                                 ],
                               ] as [string, string][])
                             : []),
                           [
                             t("rideDetail.cardFee"),
                             settlementFigures(rideDetail).cardFee != null
-                              ? `$${settlementFigures(rideDetail).cardFee!.toFixed(2)}`
+                              ? `${currencySymbol()}${settlementFigures(rideDetail).cardFee!.toFixed(2)}`
                               : t("rideDetail.pending"),
                           ],
                           [
                             t("rideDetail.netSettled"),
                             settlementFigures(rideDetail).net != null
-                              ? `$${settlementFigures(rideDetail).net!.toFixed(2)}`
+                              ? `${currencySymbol()}${settlementFigures(rideDetail).net!.toFixed(2)}`
                               : "—",
                           ],
                           [settlementLabel, settlementRouteLabel(settlementRouteOf(rideDetail))],
@@ -8245,7 +8246,7 @@ export default function DashboardPage({
                             ? ([
                                 [
                                   t("rideDetail.refundedToPassenger"),
-                                  `$${(rideDetail.refunded_amount_cents / 100).toFixed(2)}` +
+                                  `${currencySymbol()}${(rideDetail.refunded_amount_cents / 100).toFixed(2)}` +
                                     (rideDetail.refund_reason
                                       ? ` (${refundReasonLabel(rideDetail.refund_reason)})`
                                       : ""),
@@ -8255,7 +8256,7 @@ export default function DashboardPage({
                                   ? ([
                                       [
                                         t("rideDetail.clawedBack"),
-                                        `$${(rideDetail.transfer_reversed_cents / 100).toFixed(2)}`,
+                                        `${currencySymbol()}${(rideDetail.transfer_reversed_cents / 100).toFixed(2)}`,
                                       ],
                                     ] as [string, string][])
                                   : []),
@@ -8294,9 +8295,9 @@ export default function DashboardPage({
                           [
                             t("rideDetail.cancellationFee"),
                             t("rideDetail.cancellationFeeValue", {
-                              total: `$${(Number(rideDetail.cancellation_fee ?? 0) + Number(rideDetail.cancellation_vellon_fee ?? 0)).toFixed(2)}`,
-                              company: `$${Number(rideDetail.cancellation_fee ?? 0).toFixed(2)}`,
-                              vellon: `$${Number(rideDetail.cancellation_vellon_fee ?? 0).toFixed(2)}`,
+                              total: `${currencySymbol()}${(Number(rideDetail.cancellation_fee ?? 0) + Number(rideDetail.cancellation_vellon_fee ?? 0)).toFixed(2)}`,
+                              company: `${currencySymbol()}${Number(rideDetail.cancellation_fee ?? 0).toFixed(2)}`,
+                              vellon: `${currencySymbol()}${Number(rideDetail.cancellation_vellon_fee ?? 0).toFixed(2)}`,
                             }),
                           ],
                         ] as [string, string][])

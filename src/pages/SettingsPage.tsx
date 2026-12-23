@@ -10,6 +10,7 @@ import { logDispatchEvent } from "../lib/logDispatchEvent";
 import ServiceAreasSection from "../components/ServiceAreasSection";
 import CourierSettingsSection from "../components/CourierSettingsSection";
 import type { RosterDriver } from "../lib/driverRanking";
+import { currencySymbol } from "../lib/companyMoney";
 
 interface Props {
   companyId: string;
@@ -888,8 +889,8 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: P
                             </td>
                             <td className="vc-td">
                               {isEditing
-                                ? <span className="vc-rate-preview">${previewRate.toFixed(2)}{t("common.perKm")}</span>
-                                : <span className={vc.is_active ? "vc-rate-preview" : "vc-td muted"}>${effectiveRate.toFixed(2)}{t("common.perKm")}</span>}
+                                ? <span className="vc-rate-preview">{currencySymbol()}{previewRate.toFixed(2)}{t("common.perKm")}</span>
+                                : <span className={vc.is_active ? "vc-rate-preview" : "vc-td muted"}>{currencySymbol()}{effectiveRate.toFixed(2)}{t("common.perKm")}</span>}
                             </td>
                             <td className="vc-td">
                               {isEditing ? (
@@ -991,7 +992,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: P
                       </label>
                       {newSurcharge && !isNaN(parseFloat(newSurcharge)) && (
                         <div style={{ fontSize: 12, color: 'var(--c-text-2)', marginBottom: 10 }}>
-                          {t("settings.vcEffectiveRateInline")} <span className="vc-rate-preview">${((parseFloat(savedRatePerKm) || 0) * (1 + parseFloat(newSurcharge) / 100)).toFixed(2)}{t("common.perKm")}</span>
+                          {t("settings.vcEffectiveRateInline")} <span className="vc-rate-preview">{currencySymbol()}{((parseFloat(savedRatePerKm) || 0) * (1 + parseFloat(newSurcharge) / 100)).toFixed(2)}{t("common.perKm")}</span>
                         </div>
                       )}
                       {addError && <div className="vc-error">{addError}</div>}
@@ -1043,7 +1044,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: P
                       <span className="st-field-hint">{t("settings.baseFareHint")}</span>
                     </div>
                     <div className="st-input-wrap">
-                      <span className="st-prefix">$</span>
+                      <span className="st-prefix">{currencySymbol()}</span>
                       <input
                         className="st-input"
                         type="number"
@@ -1063,7 +1064,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: P
                       <span className="st-field-hint">{t("settings.ratePerKmHint")}</span>
                     </div>
                     <div className="st-input-wrap">
-                      <span className="st-prefix">$</span>
+                      <span className="st-prefix">{currencySymbol()}</span>
                       <input
                         className="st-input"
                         type="number"

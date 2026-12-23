@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { invokeFunction } from "../lib/invokeFunction";
 import { formatRideRef } from "../lib/numbering";
 import { COMPANY_REFUND_REASONS, REFUND_REASON_KEYS } from "../lib/labels";
+import { currencySymbol } from "../lib/companyMoney";
 
 /**
  * A company admin refunds a card fare charged on the company's own Stripe
@@ -81,7 +82,7 @@ export default function RefundRideModal({
       setError(key && t(key, { defaultValue: "" }) ? t(key) : (err ?? t("common.error")));
       return;
     }
-    const sum = `$${((data.refunded_cents ?? cents) / 100).toFixed(2)}`;
+    const sum = `${currencySymbol()}${((data.refunded_cents ?? cents) / 100).toFixed(2)}`;
     onDone(
       data.refund_status === "pending"
         ? t("refund.donePending", { amount: sum })
@@ -99,7 +100,7 @@ export default function RefundRideModal({
         </div>
 
         <label className="rf-label">
-          {t("refund.amount", { max: `$${(remaining / 100).toFixed(2)}` })}
+          {t("refund.amount", { max: `${currencySymbol()}${(remaining / 100).toFixed(2)}` })}
         </label>
         <input
           className="rf-input"
@@ -155,7 +156,7 @@ export default function RefundRideModal({
           <button className="rf-btn go" onClick={submit} disabled={!canSubmit}>
             {busy
               ? t("refund.working")
-              : t("refund.confirm", { amount: amountOk ? `$${(cents / 100).toFixed(2)}` : "" }).trim()}
+              : t("refund.confirm", { amount: amountOk ? `${currencySymbol()}${(cents / 100).toFixed(2)}` : "" }).trim()}
           </button>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { paymentLabel } from "../lib/cardLabel";
 import { zonedDayISO } from "../lib/companyZone";
 import { formatRideRef } from "../lib/numbering";
 import { downloadCSV, esc, printHtml } from "../lib/exports";
+import { companyCurrency, currencySymbol } from "../lib/companyMoney";
 
 // A business account's monthly statements, as the TAXI COMPANY sees them
 // (mgcj-app .claude/notes/business-account-statements-design.md). The monthly
@@ -117,7 +118,7 @@ const STATUS: Record<Status, { key: string; color: string }> = {
 function useMoney() {
   const { i18n } = useTranslation();
   return (cents: number) =>
-    new Intl.NumberFormat(i18n.language, { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" }).format(
+    new Intl.NumberFormat(i18n.language, { style: "currency", currency: companyCurrency(), currencyDisplay: "narrowSymbol" }).format(
       Number(cents) / 100,
     );
 }
@@ -470,7 +471,7 @@ function PaymentDialog({ row, onClose, onDone }: { row: Row; onClose: () => void
           <div className="ac-field" style={{ flex: 1 }}>
             <label className="ac-label" htmlFor={amountId}>{t("accounts.payAmount")}</label>
             <div className="ac-money">
-              <span>$</span>
+              <span>{currencySymbol()}</span>
               <input id={amountId} inputMode="decimal" value={amount} autoFocus onChange={(e) => setAmount(e.target.value)} />
             </div>
           </div>

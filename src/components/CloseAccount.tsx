@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { supabase } from "../lib/supabase";
 import { invokeFunction } from "../lib/invokeFunction";
 import { fmtDate, fmtTime } from "../i18n/format";
+import { companyCurrency } from "../lib/companyMoney";
 
 // Closing a business account (mgcj-app .claude/notes/business-account-close-design.md,
 // mockups approved 2026-12-05). Closing is final: the account's rides and
@@ -38,7 +39,7 @@ interface LiveRide {
 function useMoney() {
   const { i18n } = useTranslation();
   return (cents: number) =>
-    new Intl.NumberFormat(i18n.language, { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" }).format(cents / 100);
+    new Intl.NumberFormat(i18n.language, { style: "currency", currency: companyCurrency(), currencyDisplay: "narrowSymbol" }).format(cents / 100);
 }
 
 const Icon = ({ d }: { d: string }) => (

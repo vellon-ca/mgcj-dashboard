@@ -35,6 +35,7 @@ import {
 import { canOfferRefund, isDirectCharge, paidByCard, settlementFigures, settlementRouteOf } from "../lib/rideSettlement";
 import RefundRideModal from "../components/RefundRideModal";
 import Icon from "../components/Icon";
+import { currencySymbol } from "../lib/companyMoney";
 
 // Module-scope wrappers, because half this file's label lookups live in
 // non-component helpers (the CSV builders, the print-HTML builders, the
@@ -393,7 +394,7 @@ function formatEventDetails(type: string, details: any): string {
         details.pickup_address && details.dropoff_address
           ? `${details.pickup_address} → ${details.dropoff_address}`
           : null,
-        details.fare != null ? `$${Number(details.fare).toFixed(2)}` : null,
+        details.fare != null ? `${currencySymbol()}${Number(details.fare).toFixed(2)}` : null,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -411,10 +412,10 @@ function formatEventDetails(type: string, details: any): string {
     case "ride.reassigned":
       return `${details.from_driver_name ?? "?"} → ${details.to_driver_name ?? "?"}`;
     case "ride.fare_changed":
-      return `$${Number(details.original_fare ?? 0).toFixed(2)} → $${Number(details.new_fare ?? 0).toFixed(2)}`;
+      return `${currencySymbol()}${Number(details.original_fare ?? 0).toFixed(2)} → ${currencySymbol()}${Number(details.new_fare ?? 0).toFixed(2)}`;
     case "ride.refunded":
       return [
-        `$${(Number(details.amount_cents ?? 0) / 100).toFixed(2)}`,
+        `${currencySymbol()}${(Number(details.amount_cents ?? 0) / 100).toFixed(2)}`,
         details.reason ? refundReasonLabel(details.reason) : null,
         details.note,
       ]
@@ -425,7 +426,7 @@ function formatEventDetails(type: string, details: any): string {
         details.pickup_address && details.dropoff_address
           ? `${details.pickup_address} → ${details.dropoff_address}`
           : null,
-        details.fare != null ? `$${Number(details.fare).toFixed(2)}` : null,
+        details.fare != null ? `${currencySymbol()}${Number(details.fare).toFixed(2)}` : null,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -482,7 +483,7 @@ function formatEventDetails(type: string, details: any): string {
       return [
         details.receipt_number,
         details.passenger_name,
-        details.fare != null ? `$${Number(details.fare).toFixed(2)}` : null,
+        details.fare != null ? `${currencySymbol()}${Number(details.fare).toFixed(2)}` : null,
       ].filter(Boolean).join(" · ");
     case "settings.pricing_updated":
       return [
@@ -2091,18 +2092,18 @@ export default function AnalyticsPage({
         <div style="background: #f7f7f7; border-radius: 12px; padding: 20px; margin-bottom: 16px;">
           ${hasDiscount ? `
           <p style="margin: 0 0 4px; font-size: 13px; color: #6B7280;">${esc(t("receipt.originalFare"))}</p>
-          <p style="margin: 0 0 8px; font-size: 15px; color: #9CA3AF; text-decoration: line-through;">$${inv.pre_discount_fare!.toFixed(2)}</p>
+          <p style="margin: 0 0 8px; font-size: 15px; color: #9CA3AF; text-decoration: line-through;">${currencySymbol()}${inv.pre_discount_fare!.toFixed(2)}</p>
           <p style="margin: 0 0 4px; font-size: 13px; color: #6B7280;">${esc(t("receipt.discount"))}${inv.discount_label ? ` — ${esc(inv.discount_label)}` : ""}</p>
-          <p style="margin: 0 0 12px; font-size: 15px; color: #1D9E75;">-$${inv.discount_amount!.toFixed(2)}</p>
+          <p style="margin: 0 0 12px; font-size: 15px; color: #1D9E75;">-${currencySymbol()}${inv.discount_amount!.toFixed(2)}</p>
           ` : ""}
           ${receiptFee(inv) > 0 ? `
           <p style="margin: 0 0 4px; font-size: 13px; color: #6B7280;">${esc(t("receipt.fare"))}</p>
-          <p style="margin: 0 0 8px; font-size: 15px;">$${inv.fare.toFixed(2)}</p>
+          <p style="margin: 0 0 8px; font-size: 15px;">${currencySymbol()}${inv.fare.toFixed(2)}</p>
           <p style="margin: 0 0 4px; font-size: 13px; color: #6B7280;">${esc(t("receipt.bookingFee"))}</p>
-          <p style="margin: 0 0 12px; font-size: 15px;">$${receiptFee(inv).toFixed(2)}</p>
+          <p style="margin: 0 0 12px; font-size: 15px;">${currencySymbol()}${receiptFee(inv).toFixed(2)}</p>
           ` : ""}
           <p style="margin: 0 0 4px; font-size: 13px; color: #6B7280;">${esc(t(receiptFee(inv) > 0 ? "receipt.total" : "receipt.totalFare"))}</p>
-          <p style="margin: 0; font-size: 32px; font-weight: 700; color: #1a1a1a;">$${receiptTotal(inv).toFixed(2)}</p>
+          <p style="margin: 0; font-size: 32px; font-weight: 700; color: #1a1a1a;">${currencySymbol()}${receiptTotal(inv).toFixed(2)}</p>
           <p style="margin: 4px 0 0; font-size: 13px; color: #6B7280;">${esc(
             t("receipt.paidBy", {
               method: payLabel(inv),
@@ -2116,8 +2117,8 @@ export default function AnalyticsPage({
           <tr><td style="padding: 8px 0; color: #6B7280; font-size: 13px;">${esc(t("rideDetail.passenger"))}</td><td style="padding: 8px 0; font-size: 13px;">${esc(inv.passenger_name) || "—"}</td></tr>
           <tr><td style="padding: 8px 0; color: #6B7280; font-size: 13px;">${esc(t("rideDetail.driver"))}</td><td style="padding: 8px 0; font-size: 13px;">${esc(inv.driver_name) || "—"}</td></tr>
           ${tax.taxed && inv.hst_number ? `<tr><td style="padding: 8px 0; color: #6B7280; font-size: 13px;">${esc(t("receipt.taxRegLabel", { taxLabel }))}</td><td style="padding: 8px 0; font-size: 13px;">${esc(inv.hst_number)}</td></tr>` : ""}
-          ${tax.taxed ? `<tr><td style="padding: 8px 0; color: #6B7280; font-size: 13px;">${esc(t("receipt.subtotalBefore", { taxLabel }))}</td><td style="padding: 8px 0; font-size: 13px;">$${tax.subtotal!.toFixed(2)}</td></tr>` : ""}
-          ${tax.taxed ? `<tr><td style="padding: 8px 0; color: #6B7280; font-size: 13px;">${esc(t("receipt.taxLine", { taxLabel, rate: tax.rateText }))}</td><td style="padding: 8px 0; font-size: 13px;">$${tax.amount!.toFixed(2)}</td></tr>` : ""}
+          ${tax.taxed ? `<tr><td style="padding: 8px 0; color: #6B7280; font-size: 13px;">${esc(t("receipt.subtotalBefore", { taxLabel }))}</td><td style="padding: 8px 0; font-size: 13px;">${currencySymbol()}${tax.subtotal!.toFixed(2)}</td></tr>` : ""}
+          ${tax.taxed ? `<tr><td style="padding: 8px 0; color: #6B7280; font-size: 13px;">${esc(t("receipt.taxLine", { taxLabel, rate: tax.rateText }))}</td><td style="padding: 8px 0; font-size: 13px;">${currencySymbol()}${tax.amount!.toFixed(2)}</td></tr>` : ""}
         </table>
         ${opts?.extraHtml ?? ""}
         <p style="font-size: 12px; color: #9CA3AF; text-align: center; margin-top: 24px; border-top: 1px solid #f3f4f6; padding-top: 16px;">
@@ -2222,7 +2223,7 @@ export default function AnalyticsPage({
           <table style="width: 100%; border-collapse: collapse;">
             <tr><td style="padding: 3px 0; color: #78350F; font-size: 12px;">${esc(t("rideDetail.vellonFee"))}</td><td style="padding: 3px 0; font-size: 12px; text-align: right;">${
               figures.vellonFee != null
-                ? `$${figures.vellonFee.toFixed(2)}${
+                ? `${currencySymbol()}${figures.vellonFee.toFixed(2)}${
                     figures.feeReturned
                       ? ` (${esc(t("rideDetail.vellonFeeReturned"))})`
                       : ride.platform_fee_percent_at_completion != null
@@ -2233,14 +2234,14 @@ export default function AnalyticsPage({
             }</td></tr>${
               figures.feeTax > 0
                 ? `
-            <tr><td style="padding: 3px 0; color: #78350F; font-size: 12px;">${esc(t("rideDetail.vellonFeeTax"))}</td><td style="padding: 3px 0; font-size: 12px; text-align: right;">$${figures.feeTax.toFixed(2)}</td></tr>`
+            <tr><td style="padding: 3px 0; color: #78350F; font-size: 12px;">${esc(t("rideDetail.vellonFeeTax"))}</td><td style="padding: 3px 0; font-size: 12px; text-align: right;">${currencySymbol()}${figures.feeTax.toFixed(2)}</td></tr>`
                 : ""
             }
             <tr><td style="padding: 3px 0; color: #78350F; font-size: 12px;">${esc(t("rideDetail.cardFee"))}</td><td style="padding: 3px 0; font-size: 12px; text-align: right;">${
-              figures.cardFee != null ? `$${figures.cardFee.toFixed(2)}` : esc(t("rideDetail.pending"))
+              figures.cardFee != null ? `${currencySymbol()}${figures.cardFee.toFixed(2)}` : esc(t("rideDetail.pending"))
             }</td></tr>
             <tr><td style="padding: 3px 0; color: #78350F; font-size: 12px; font-weight: 700;">${esc(t("rideDetail.netSettled"))}</td><td style="padding: 3px 0; font-size: 12px; text-align: right; font-weight: 700;">${
-              figures.net != null ? `$${figures.net.toFixed(2)}` : "—"
+              figures.net != null ? `${currencySymbol()}${figures.net.toFixed(2)}` : "—"
             }</td></tr>
           </table>
           <p style="font-size: 11px; color: #9A3412; margin: 8px 0 0;">${esc(
@@ -2314,7 +2315,7 @@ export default function AnalyticsPage({
     yTicks.forEach((v) => {
       const y = yPos(v).toFixed(1);
       inner += `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#e5e7eb" stroke-width="0.5"/>`;
-      inner += `<text x="${PL - 5}" y="${y}" text-anchor="end" dominant-baseline="middle" font-size="9" fill="#6b7280">$${v.toFixed(v < 1 ? 2 : 0)}</text>`;
+      inner += `<text x="${PL - 5}" y="${y}" text-anchor="end" dominant-baseline="middle" font-size="9" fill="#6b7280">${currencySymbol()}${v.toFixed(v < 1 ? 2 : 0)}</text>`;
     });
 
     if (isToday) {
@@ -2368,14 +2369,14 @@ export default function AnalyticsPage({
     const rows = driverStats
       .map(
         (d) =>
-          `<tr><td>${esc(d.name)}</td><td>${d.rides}</td>${totals.showSplit ? `<td>${d.deliveries}</td>` : ""}<td>$${d.earnings.toFixed(2)}</td><td>$${d.cashEarnings.toFixed(2)}</td><td>$${d.cardEarnings.toFixed(2)}</td><td>$${d.accountEarnings.toFixed(2)}</td><td>$${d.avgFare.toFixed(2)}</td><td>${d.cancelRate.toFixed(1)}%</td><td>${d.avgRating?.toFixed(1) ?? "—"}</td></tr>`,
+          `<tr><td>${esc(d.name)}</td><td>${d.rides}</td>${totals.showSplit ? `<td>${d.deliveries}</td>` : ""}<td>${currencySymbol()}${d.earnings.toFixed(2)}</td><td>${currencySymbol()}${d.cashEarnings.toFixed(2)}</td><td>${currencySymbol()}${d.cardEarnings.toFixed(2)}</td><td>${currencySymbol()}${d.accountEarnings.toFixed(2)}</td><td>${currencySymbol()}${d.avgFare.toFixed(2)}</td><td>${d.cancelRate.toFixed(1)}%</td><td>${d.avgRating?.toFixed(1) ?? "—"}</td></tr>`,
       )
       .join("");
     const periodLabel = t(`analytics.period.${period}`);
     const chartSVG = buildRevenueSVG();
     const cols = totals.showSplit ? 10 : 9;
     // Rides / Deliveries / Total (slice 10a), only where there are deliveries.
-    const money = (n: number) => `$${n.toFixed(2)}`;
+    const money = (n: number) => `${currencySymbol()}${n.toFixed(2)}`;
     const r = totals.ride, dl = totals.delivery;
     const splitTable = totals.showSplit ? `
       <div class="section-title">${esc(t("analytics.ridesAndDeliveries"))}</div>
@@ -2392,13 +2393,13 @@ export default function AnalyticsPage({
       <h1>${esc(t("analytics.revenueReportHeading", { company: label }))}</h1>
       <p class="sub">${esc(periodLabel)} · ${esc(t("analytics.generatedOn", { when: fmtDate(new Date(), { dateStyle: "long" }) }))}</p>
       <div class="kpi-row">
-        <div class="kpi"><div class="kpi-label">${esc(t("stats.today"))}</div><div class="kpi-value">$${totals.revenueToday.toFixed(2)}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("analytics.thisWeek"))}</div><div class="kpi-value">$${totals.revenueWeek.toFixed(2)}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("analytics.thisMonth"))}</div><div class="kpi-value">$${totals.revenueMonth.toFixed(2)}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("analytics.thisYear"))}</div><div class="kpi-value">$${totals.revenueYear.toFixed(2)}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("analytics.cashRides"))}</div><div class="kpi-value">$${totals.cashRevenue.toFixed(2)}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("analytics.cardRides"))}</div><div class="kpi-value">$${totals.cardRevenue.toFixed(2)}</div></div>
-        ${totals.accountRides > 0 ? `<div class="kpi"><div class="kpi-label">${esc(t("analytics.accountRides"))}</div><div class="kpi-value">$${totals.accountRevenue.toFixed(2)}</div></div>` : ""}
+        <div class="kpi"><div class="kpi-label">${esc(t("stats.today"))}</div><div class="kpi-value">${currencySymbol()}${totals.revenueToday.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("analytics.thisWeek"))}</div><div class="kpi-value">${currencySymbol()}${totals.revenueWeek.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("analytics.thisMonth"))}</div><div class="kpi-value">${currencySymbol()}${totals.revenueMonth.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("analytics.thisYear"))}</div><div class="kpi-value">${currencySymbol()}${totals.revenueYear.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("analytics.cashRides"))}</div><div class="kpi-value">${currencySymbol()}${totals.cashRevenue.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("analytics.cardRides"))}</div><div class="kpi-value">${currencySymbol()}${totals.cardRevenue.toFixed(2)}</div></div>
+        ${totals.accountRides > 0 ? `<div class="kpi"><div class="kpi-label">${esc(t("analytics.accountRides"))}</div><div class="kpi-value">${currencySymbol()}${totals.accountRevenue.toFixed(2)}</div></div>` : ""}
       </div>
       <p class="sub">${esc(t("analytics.countedOnCompletion", { zone: companyTimeZone() }))}</p>
       ${splitTable}
@@ -2430,7 +2431,7 @@ export default function AnalyticsPage({
         <td>${esc(r.passenger_name)}</td><td>${esc(r.driver_name)}</td>
         <td style="font-size:11px">${esc(r.pickup_address)}</td>
         <td style="font-size:11px">${esc(r.dropoff_address)}</td>
-        <td>${r.fare_final ? `$${r.fare_final.toFixed(2)}` : r.fare_estimate ? `$${r.fare_estimate.toFixed(2)}` : "—"}</td>
+        <td>${r.fare_final ? `${currencySymbol()}${r.fare_final.toFixed(2)}` : r.fare_estimate ? `${currencySymbol()}${r.fare_estimate.toFixed(2)}` : "—"}</td>
         <td>${rideStatusLabel(r.status)}</td>
         <td>${esc(paymentWithAccount(r))}</td>
         <td style="font-family:monospace;font-size:11px">${esc(r.receipt_number) || "—"}</td>
@@ -2446,7 +2447,7 @@ export default function AnalyticsPage({
       <div class="kpi-row">
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.totalRides"))}</div><div class="kpi-value">${group.rides.length}</div></div>
         <div class="kpi"><div class="kpi-label">${esc(t("rideStatus.completed"))}</div><div class="kpi-value">${completed.length}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("stats.revenue"))}</div><div class="kpi-value">$${group.totalRevenue.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("stats.revenue"))}</div><div class="kpi-value">${currencySymbol()}${group.totalRevenue.toFixed(2)}</div></div>
       </div>
       <table><thead><tr class="pg-spacer"><td colspan="10"></td></tr><tr><th>${esc(t("csv.date"))}</th><th>${esc(t("csv.ride"))}</th><th>${esc(t("rideDetail.passenger"))}</th><th>${esc(t("csv.driver"))}</th><th>${esc(t("reports.pickup"))}</th><th>${esc(t("reports.dropoff"))}</th><th>${esc(t("csv.fare"))}</th><th>${esc(t("common.status"))}</th><th>${esc(t("rideDetail.payment"))}</th><th>${esc(t("csv.receiptNo"))}</th></tr></thead>
       <tbody>${rows || `<tr><td colspan='10' style='color:#9ca3af'>${esc(t("analytics.noRides"))}</td></tr>`}</tbody>
@@ -2477,7 +2478,7 @@ export default function AnalyticsPage({
           <td>${esc(r.passenger_name)}</td><td>${esc(r.driver_name)}</td>
           <td style="font-size:11px">${esc(r.pickup_address)}</td>
           <td style="font-size:11px">${esc(r.dropoff_address)}</td>
-          <td>${r.fare_final ? `$${r.fare_final.toFixed(2)}` : r.fare_estimate ? `$${r.fare_estimate.toFixed(2)}` : "—"}</td>
+          <td>${r.fare_final ? `${currencySymbol()}${r.fare_final.toFixed(2)}` : r.fare_estimate ? `${currencySymbol()}${r.fare_estimate.toFixed(2)}` : "—"}</td>
           <td>${rideStatusLabel(r.status)}</td>
           <td>${esc(paymentWithAccount(r))}</td>
           <td style="font-family:monospace;font-size:11px">${esc(r.receipt_number) || "—"}</td>
@@ -2485,7 +2486,7 @@ export default function AnalyticsPage({
           )
           .join("");
         return `<div class="month-section">
-        <div class="month-heading-row">${esc(group.label)} · ${esc(t("analytics.ridesCount", { count: group.rides.length }))} · $${group.totalRevenue.toFixed(2)}</div>
+        <div class="month-heading-row">${esc(group.label)} · ${esc(t("analytics.ridesCount", { count: group.rides.length }))} · ${currencySymbol()}${group.totalRevenue.toFixed(2)}</div>
         <table><thead>
           <tr class="pg-spacer-sm"><td colspan="10"></td></tr>
           <tr><th>${esc(t("csv.date"))}</th><th>${esc(t("csv.ride"))}</th><th>${esc(t("rideDetail.passenger"))}</th><th>${esc(t("csv.driver"))}</th><th>${esc(t("reports.pickup"))}</th><th>${esc(t("reports.dropoff"))}</th><th>${esc(t("csv.fare"))}</th><th>${esc(t("common.status"))}</th><th>${esc(t("rideDetail.payment"))}</th><th>${esc(t("csv.receiptNo"))}</th></tr>
@@ -2506,7 +2507,7 @@ export default function AnalyticsPage({
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.totalRides"))}</div><div class="kpi-value">${allYearRides.length}</div></div>
         <div class="kpi"><div class="kpi-label">${esc(t("rideStatus.completed"))}</div><div class="kpi-value">${completed.length}</div></div>
         <div class="kpi"><div class="kpi-label">${esc(t("rideStatus.cancelled"))}</div><div class="kpi-value">${cancelled.length}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("stats.revenue"))}</div><div class="kpi-value">$${totalRevenue.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("stats.revenue"))}</div><div class="kpi-value">${currencySymbol()}${totalRevenue.toFixed(2)}</div></div>
       </div>
       ${monthSections}
     `,
@@ -2539,9 +2540,9 @@ export default function AnalyticsPage({
         r.pickup_address,
         r.dropoff_address,
         r.fare_final
-          ? `$${r.fare_final.toFixed(2)}`
+          ? `${currencySymbol()}${r.fare_final.toFixed(2)}`
           : r.fare_estimate
-            ? `$${r.fare_estimate.toFixed(2)}`
+            ? `${currencySymbol()}${r.fare_estimate.toFixed(2)}`
             : "",
         rideStatusLabel(r.status),
         paymentWithAccount(r),
@@ -2576,12 +2577,12 @@ export default function AnalyticsPage({
       driverStats.map((d) => [
         d.name,
         String(d.rides),
-        ...(totals.showSplit ? [String(d.deliveries), `$${d.deliveryEarnings.toFixed(2)}`] : []),
-        `$${d.earnings.toFixed(2)}`,
-        `$${d.cashEarnings.toFixed(2)}`,
-        `$${d.cardEarnings.toFixed(2)}`,
-        `$${d.accountEarnings.toFixed(2)}`,
-        `$${d.avgFare.toFixed(2)}`,
+        ...(totals.showSplit ? [String(d.deliveries), `${currencySymbol()}${d.deliveryEarnings.toFixed(2)}`] : []),
+        `${currencySymbol()}${d.earnings.toFixed(2)}`,
+        `${currencySymbol()}${d.cashEarnings.toFixed(2)}`,
+        `${currencySymbol()}${d.cardEarnings.toFixed(2)}`,
+        `${currencySymbol()}${d.accountEarnings.toFixed(2)}`,
+        `${currencySymbol()}${d.avgFare.toFixed(2)}`,
         `${d.cancelRate.toFixed(1)}%`,
         d.avgRating?.toFixed(1) ?? "",
         String(d.ratingCount),
@@ -2738,11 +2739,11 @@ export default function AnalyticsPage({
       <tr>
         <td>${d.name}</td>
         <td>${d.rides}</td>
-        <td style="color:#15803d;font-weight:600">$${d.earnings.toFixed(2)}</td>
-        <td>$${d.cashEarnings.toFixed(2)}</td>
-        <td>$${d.cardEarnings.toFixed(2)}</td>
-        <td>$${d.accountEarnings.toFixed(2)}</td>
-        <td>$${d.avgFare.toFixed(2)}</td>
+        <td style="color:#15803d;font-weight:600">${currencySymbol()}${d.earnings.toFixed(2)}</td>
+        <td>${currencySymbol()}${d.cashEarnings.toFixed(2)}</td>
+        <td>${currencySymbol()}${d.cardEarnings.toFixed(2)}</td>
+        <td>${currencySymbol()}${d.accountEarnings.toFixed(2)}</td>
+        <td>${currencySymbol()}${d.avgFare.toFixed(2)}</td>
         <td>${d.cancelRate.toFixed(1)}%</td>
         <td>${d.avgRating?.toFixed(1) ?? "—"}</td>
       </tr>`).join("");
@@ -2752,7 +2753,7 @@ export default function AnalyticsPage({
       <div class="kpi-row">
         <div class="kpi"><div class="kpi-label">${esc(t("nav.drivers"))}</div><div class="kpi-value">${driverStats.length}</div></div>
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.totalRides"))}</div><div class="kpi-value">${totalRides}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("analytics.totalEarnings"))}</div><div class="kpi-value">$${totalEarnings.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("analytics.totalEarnings"))}</div><div class="kpi-value">${currencySymbol()}${totalEarnings.toFixed(2)}</div></div>
       </div>
       <table>
         <thead><tr class="pg-spacer"><td colspan="9"></td></tr><tr><th>${esc(t("csv.driver"))}</th><th>${esc(t("csv.rides"))}</th><th>${esc(t("csv.earnings"))}</th><th>${esc(t("rideDetail.cash"))}</th><th>${esc(t("rideDetail.card"))}</th><th>${esc(t("rideDetail.account"))}</th><th>${esc(t("csv.avgFare"))}</th><th>${esc(t("csv.cancelPct"))}</th><th>${esc(t("csv.avgRating"))}</th></tr></thead>
@@ -2773,7 +2774,7 @@ export default function AnalyticsPage({
         <td>${inv.passenger_name ?? "—"}</td>
         <td>${inv.driver_name ?? "—"}</td>
         <td style="font-size:11px">${inv.pickup_address && inv.dropoff_address ? `${inv.pickup_address} → ${inv.dropoff_address}` : inv.pickup_address ?? "—"}</td>
-        <td style="color:#15803d;font-weight:600">$${receiptTotal(inv).toFixed(2)}</td>
+        <td style="color:#15803d;font-weight:600">${currencySymbol()}${receiptTotal(inv).toFixed(2)}</td>
         <td>${esc(payLabel(inv))}</td>
       </tr>`).join("");
     printReport(t("analytics.receiptsReportTitle", { company: label }), `
@@ -2781,7 +2782,7 @@ export default function AnalyticsPage({
       <p class="sub">${esc(t("analytics.generatedOn", { when: fmtDate(new Date(), { dateStyle: "long" }) }))}</p>
       <div class="kpi-row">
         <div class="kpi"><div class="kpi-label">${esc(t("analytics.sections.receipts"))}</div><div class="kpi-value">${filteredReceipts.length}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(t("reports.total"))}</div><div class="kpi-value">$${total.toFixed(2)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(t("reports.total"))}</div><div class="kpi-value">${currencySymbol()}${total.toFixed(2)}</div></div>
       </div>
       <table>
         <thead><tr class="pg-spacer"><td colspan="7"></td></tr><tr><th>${esc(t("csv.receiptNo"))}</th><th>${esc(t("csv.date"))}</th><th>${esc(t("rideDetail.passenger"))}</th><th>${esc(t("csv.driver"))}</th><th>${esc(t("csv.route"))}</th><th>${esc(t("csv.amount"))}</th><th>${esc(t("rideDetail.payment"))}</th></tr></thead>
@@ -2805,7 +2806,7 @@ export default function AnalyticsPage({
         inv.driver_name ?? "",
         inv.pickup_address ?? "",
         inv.dropoff_address ?? "",
-        `$${receiptTotal(inv).toFixed(2)}`,
+        `${currencySymbol()}${receiptTotal(inv).toFixed(2)}`,
         inv.payment_method ?? "",
         inv.payment_method ? payLabel(inv) : "",
       ]),
@@ -2938,14 +2939,14 @@ export default function AnalyticsPage({
       }}>
         <div style={{ color: "var(--c-text-2)", marginBottom: 5 }}>{label}</div>
         <div style={{ fontSize: 17, fontWeight: 700, color: "var(--c-brand)" }}>
-          ${Number(d.revenue ?? 0).toFixed(2)}
+          {currencySymbol()}{Number(d.revenue ?? 0).toFixed(2)}
         </div>
         <div style={{ color: "var(--c-text-2)", marginTop: 3 }}>
           {t("analytics.ridesCount", { count: d.rides })}
         </div>
         {Number(d.deliveryRevenue ?? 0) > 0 && (
           <div style={{ color: "var(--c-text-2)", marginTop: 3 }}>
-            {t("analytics.splitRides")} ${Number(d.rideRevenue ?? 0).toFixed(2)} · {t("analytics.splitDeliveries")} ${Number(d.deliveryRevenue).toFixed(2)}
+            {t("analytics.splitRides")} {currencySymbol()}{Number(d.rideRevenue ?? 0).toFixed(2)} · {t("analytics.splitDeliveries")} {currencySymbol()}{Number(d.deliveryRevenue).toFixed(2)}
           </div>
         )}
       </div>
@@ -3316,7 +3317,7 @@ export default function AnalyticsPage({
                           color: period === "today" ? "var(--c-brand)" : "var(--c-text)",
                         }}
                       >
-                        ${totals.revenueToday.toFixed(2)}
+                        {currencySymbol()}{totals.revenueToday.toFixed(2)}
                       </div>
                     </div>
                     <div className="an-revenue-mini">
@@ -3327,7 +3328,7 @@ export default function AnalyticsPage({
                           color: period === "week" ? "var(--c-brand)" : "var(--c-text)",
                         }}
                       >
-                        ${totals.revenueWeek.toFixed(2)}
+                        {currencySymbol()}{totals.revenueWeek.toFixed(2)}
                       </div>
                     </div>
                     <div className="an-revenue-mini">
@@ -3338,7 +3339,7 @@ export default function AnalyticsPage({
                           color: period === "month" ? "var(--c-green)" : "var(--c-text)",
                         }}
                       >
-                        ${totals.revenueMonth.toFixed(2)}
+                        {currencySymbol()}{totals.revenueMonth.toFixed(2)}
                       </div>
                     </div>
                     <div className="an-revenue-mini">
@@ -3349,7 +3350,7 @@ export default function AnalyticsPage({
                           color: period === "year" ? "var(--c-brand)" : "var(--c-text)",
                         }}
                       >
-                        ${totals.revenueYear.toFixed(2)}
+                        {currencySymbol()}{totals.revenueYear.toFixed(2)}
                       </div>
                     </div>
                   </div>
@@ -3362,7 +3363,7 @@ export default function AnalyticsPage({
                         className="an-kpi-value"
                         style={{ color: "var(--c-green)" }}
                       >
-                        ${totals.revenue.toFixed(2)}
+                        {currencySymbol()}{totals.revenue.toFixed(2)}
                       </div>
                       <div className="an-kpi-sub">
                         {periodPhrase}
@@ -3376,7 +3377,7 @@ export default function AnalyticsPage({
                     <div className="an-kpi-card">
                       <div className="an-kpi-label">{t("csv.avgFare")}</div>
                       <div className="an-kpi-value">
-                        ${totals.avgFare.toFixed(2)}
+                        {currencySymbol()}{totals.avgFare.toFixed(2)}
                       </div>
                     </div>
                     <div className="an-kpi-card">
@@ -3418,7 +3419,7 @@ export default function AnalyticsPage({
                               {title}
                             </div>
                             <div style={{ fontSize: 22, fontWeight: 700, color: "var(--c-text)" }}>
-                              ${sp.revenue.toFixed(2)}
+                              {currencySymbol()}{sp.revenue.toFixed(2)}
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, marginTop: 10, fontSize: 11, color: "var(--c-text-2)" }}>
                               <div>
@@ -3427,12 +3428,12 @@ export default function AnalyticsPage({
                               </div>
                               <div>
                                 {t("csv.avgFare")}
-                                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>${sp.avgFare.toFixed(2)}</div>
+                                <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>{currencySymbol()}{sp.avgFare.toFixed(2)}</div>
                               </div>
                               <div>
                                 {t("analytics.splitCancelFees")}
                                 <div style={{ fontSize: 14, fontWeight: 600, color: "var(--c-text)", marginTop: 2 }}>
-                                  ${sp.cancelFees.toFixed(2)} · {sp.cancelFeeCount}
+                                  {currencySymbol()}{sp.cancelFees.toFixed(2)} · {sp.cancelFeeCount}
                                 </div>
                               </div>
                               {key === "ride" ? (
@@ -3507,7 +3508,7 @@ export default function AnalyticsPage({
                             color: "var(--c-amber-text)",
                           }}
                         >
-                          ${totals.cashRevenue.toFixed(2)}
+                          {currencySymbol()}{totals.cashRevenue.toFixed(2)}
                         </div>
                         <div
                           style={{
@@ -3558,7 +3559,7 @@ export default function AnalyticsPage({
                             color: "var(--c-green)",
                           }}
                         >
-                          ${totals.cardRevenue.toFixed(2)}
+                          {currencySymbol()}{totals.cardRevenue.toFixed(2)}
                         </div>
                         <div
                           style={{
@@ -3604,7 +3605,7 @@ export default function AnalyticsPage({
                             {t("rideDetail.account")}
                           </div>
                           <div style={{ fontSize: 22, fontWeight: 700, color: "var(--c-text)" }}>
-                            ${totals.accountRevenue.toFixed(2)}
+                            {currencySymbol()}{totals.accountRevenue.toFixed(2)}
                           </div>
                           <div style={{ fontSize: 11, color: "var(--c-text-2)", marginTop: 4 }}>
                             {t("analytics.ridesCount", { count: totals.accountRides })}
@@ -3653,7 +3654,7 @@ export default function AnalyticsPage({
                             tick={{ fill: tc.text2, fontSize: 10 }}
                             axisLine={false}
                             tickLine={false}
-                            tickFormatter={(v) => `$${v}`}
+                            tickFormatter={(v) => `${currencySymbol()}${v}`}
                             width={40}
                           />
                           <Tooltip content={<RevenueTooltip />} cursor={{ fill: "var(--c-surface-sel)" }} />
@@ -3688,7 +3689,7 @@ export default function AnalyticsPage({
                             tick={{ fill: tc.text2, fontSize: 10 }}
                             axisLine={false}
                             tickLine={false}
-                            tickFormatter={(v) => `$${v}`}
+                            tickFormatter={(v) => `${currencySymbol()}${v}`}
                             width={40}
                           />
                           <Tooltip content={<RevenueTooltip />} />
@@ -3760,19 +3761,19 @@ export default function AnalyticsPage({
                               <td className="an-td">{d.rides}</td>
                               {totals.showSplit && <td className="an-td">{d.deliveries}</td>}
                               <td className="an-td green">
-                                ${d.earnings.toFixed(2)}
+                                {currencySymbol()}{d.earnings.toFixed(2)}
                               </td>
                               <td className="an-td amber">
-                                ${d.cashEarnings.toFixed(2)}
+                                {currencySymbol()}{d.cashEarnings.toFixed(2)}
                               </td>
                               <td
                                 className="an-td"
                                 style={{ color: "var(--c-green)" }}
                               >
-                                ${d.cardEarnings.toFixed(2)}
+                                {currencySymbol()}{d.cardEarnings.toFixed(2)}
                               </td>
-                              <td className="an-td">${d.accountEarnings.toFixed(2)}</td>
-                              <td className="an-td">${d.avgFare.toFixed(2)}</td>
+                              <td className="an-td">{currencySymbol()}{d.accountEarnings.toFixed(2)}</td>
+                              <td className="an-td">{currencySymbol()}{d.avgFare.toFixed(2)}</td>
                               <td
                                 className={`an-td${d.cancelRate > 20 ? " red" : ""}`}
                               >
@@ -3983,7 +3984,7 @@ export default function AnalyticsPage({
                               }}
                             >
                               <span className="an-month-revenue">
-                                ${group.totalRevenue.toFixed(2)}
+                                {currencySymbol()}{group.totalRevenue.toFixed(2)}
                               </span>
                               <button
                                 className="an-download-btn-sm"
@@ -4092,9 +4093,9 @@ export default function AnalyticsPage({
                                         }}
                                       >
                                         {r.fare_final
-                                          ? `$${r.fare_final.toFixed(2)}`
+                                          ? `${currencySymbol()}${r.fare_final.toFixed(2)}`
                                           : r.fare_estimate
-                                            ? `$${r.fare_estimate.toFixed(2)}`
+                                            ? `${currencySymbol()}${r.fare_estimate.toFixed(2)}`
                                             : "—"}
                                       </td>
                                       <td className="an-td">
@@ -4183,7 +4184,7 @@ export default function AnalyticsPage({
                           <span className="an-dot" style={{ background: "var(--c-blue)" }} />
                           {t("settle.netToYourAccount")}
                         </div>
-                        <div className="an-hero-value">${feeBreakdown.net_total.toFixed(2)}</div>
+                        <div className="an-hero-value">{currencySymbol()}{feeBreakdown.net_total.toFixed(2)}</div>
                         <div className="an-hero-sub">
                           {t("analytics.ridesCount", { count: feeBreakdown.paid_rides })} · {t("settle.settledToStripe")}
                         </div>
@@ -4191,7 +4192,7 @@ export default function AnalyticsPage({
 
                       <div className="an-hero-card">
                         <div className="an-hero-label">{t("settle.grossCardFares")}</div>
-                        <div className="an-hero-value">${feeBreakdown.gross_fares.toFixed(2)}</div>
+                        <div className="an-hero-value">{currencySymbol()}{feeBreakdown.gross_fares.toFixed(2)}</div>
                         <div className="an-hero-sub">{t("settle.whatPassengersPaid")}</div>
                       </div>
 
@@ -4201,7 +4202,7 @@ export default function AnalyticsPage({
                           {t("rideDetail.vellonFee")}
                         </div>
                         <div className="an-hero-value" style={{ color: "var(--c-brand)" }}>
-                          ${feeBreakdown.vellon_fee.toFixed(2)}
+                          {currencySymbol()}{feeBreakdown.vellon_fee.toFixed(2)}
                         </div>
                         <div className="an-hero-sub">
                           {feeBreakdown.gross_fares > 0
@@ -4220,7 +4221,7 @@ export default function AnalyticsPage({
                           {t("settle.stripeFee")}
                         </div>
                         <div className="an-hero-value" style={{ color: "var(--c-text-2)" }}>
-                          ${feeBreakdown.stripe_fee.toFixed(2)}
+                          {currencySymbol()}{feeBreakdown.stripe_fee.toFixed(2)}
                         </div>
                         <div className="an-hero-sub">{t("settle.cardProcessing")}</div>
                       </div>
@@ -4286,7 +4287,7 @@ export default function AnalyticsPage({
                                   >
                                     <span className="an-dot" style={{ background: s.color }} />
                                     <span className="an-leg-name">{s.name}</span>
-                                    <span className="an-leg-amt">${s.amt.toFixed(2)}</span>
+                                    <span className="an-leg-amt">{currencySymbol()}{s.amt.toFixed(2)}</span>
                                     <span className="an-leg-pct">{s.pct.toFixed(1)}%</span>
                                   </div>
                                 ))}
@@ -4315,7 +4316,7 @@ export default function AnalyticsPage({
                                   return [
                                     <div key={`g${f}`} className={`an-grid-line${f === 0 ? " base" : ""}`} style={{ top }} />,
                                     <div key={`y${f}`} className="an-ylab" style={{ top }}>
-                                      ${(nm * f).toFixed(0)}
+                                      {currencySymbol()}{(nm * f).toFixed(0)}
                                     </div>,
                                   ];
                                 })}
@@ -4335,7 +4336,7 @@ export default function AnalyticsPage({
                                           <div className="an-tip-day">{b.label}</div>
                                           <div className="an-tip-row tot">
                                             <span className="k">{t("rideDetail.netSettled")}</span>
-                                            <span className="v">${b.paid.toFixed(2)}</span>
+                                            <span className="v">{currencySymbol()}{b.paid.toFixed(2)}</span>
                                           </div>
                                         </div>
                                       </div>
@@ -4378,7 +4379,7 @@ export default function AnalyticsPage({
                           {settlementBasis === "net" ? cashLeadNetLabel : cashLeadGrossLabel}
                         </div>
                         <div className="an-hero-value">
-                          $
+                          {currencySymbol()}
                           {(settlementBasis === "net"
                             ? cashSettlement.cash_fares - cashSettlement.cash_fee_owed
                             : cashSettlement.cash_fares
@@ -4398,7 +4399,7 @@ export default function AnalyticsPage({
                           {settlementBasis === "net" ? cashGrossShort : cashLeadNetLabel}
                         </div>
                         <div className="an-hero-value">
-                          $
+                          {currencySymbol()}
                           {(settlementBasis === "net"
                             ? cashSettlement.cash_fares
                             : cashSettlement.cash_fares - cashSettlement.cash_fee_owed
@@ -4414,7 +4415,7 @@ export default function AnalyticsPage({
                       <div className="an-hero-card">
                         <div className="an-hero-label">{t("settle.feeAccruing")}</div>
                         <div className="an-hero-value" style={{ color: "var(--c-amber-text)" }}>
-                          ${cashSettlement.cash_fee_owed.toFixed(2)}
+                          {currencySymbol()}{cashSettlement.cash_fee_owed.toFixed(2)}
                         </div>
                         <div className="an-hero-sub">
                           {periodPhrase} · {t("settle.invoicedMonthly")}
@@ -4447,7 +4448,7 @@ export default function AnalyticsPage({
                     <div className="an-set-hero" style={{ gridTemplateColumns: "1.5fr 1fr 1fr" }}>
                       <div className="an-hero-card lead">
                         <div className="an-hero-label">{t("settle.billedToBusinesses")}</div>
-                        <div className="an-hero-value">${billed.toFixed(2)}</div>
+                        <div className="an-hero-value">{currencySymbol()}{billed.toFixed(2)}</div>
                         <div className="an-hero-sub">
                           {t("analytics.ridesCount", { count: a.rides })} ·{" "}
                           {t("settle.faresPlusBookingFees", {
@@ -4458,7 +4459,7 @@ export default function AnalyticsPage({
                       </div>
                       <div className="an-hero-card">
                         <div className="an-hero-label">{t("settle.vellonFeeOnAccount")}</div>
-                        <div className="an-hero-value">${a.fee.toFixed(2)}</div>
+                        <div className="an-hero-value">{currencySymbol()}{a.fee.toFixed(2)}</div>
                         <div className="an-hero-sub">
                           {periodPhrase}
                           {a.feeTax > 0 && ` · ${t("settle.plusTax", { amount: a.feeTax.toFixed(2) })}`}
@@ -4467,7 +4468,7 @@ export default function AnalyticsPage({
                       <div className="an-hero-card">
                         <div className="an-hero-label">{t("settle.owedToVellon")}</div>
                         <div className="an-hero-value" style={{ color: "var(--c-amber-text)" }}>
-                          ${owed.toFixed(2)}
+                          {currencySymbol()}{owed.toFixed(2)}
                         </div>
                         <div className="an-hero-sub">
                           {t("settle.owedToVellonSub", {
@@ -4513,7 +4514,7 @@ export default function AnalyticsPage({
                         {t("settle.toCollect")}
                       </div>
                       <div className="an-attn-tile-value">
-                        ${attentionSplit.collect.amount.toFixed(2)}
+                        {currencySymbol()}{attentionSplit.collect.amount.toFixed(2)}
                       </div>
                       <div className="an-attn-tile-sub">
                         {t("analytics.ridesCount", { count: attentionSplit.collect.count })} · {t("settle.needsCollection")}
@@ -4524,7 +4525,7 @@ export default function AnalyticsPage({
                         {t("settle.toPayOut")}
                       </div>
                       <div className="an-attn-tile-value">
-                        ${attentionSplit.payout.amount.toFixed(2)}
+                        {currencySymbol()}{attentionSplit.payout.amount.toFixed(2)}
                       </div>
                       <div className="an-attn-tile-sub">
                         {t("analytics.ridesCount", { count: attentionSplit.payout.count })} · {t("settle.netOwedToDriver")}
@@ -4575,7 +4576,7 @@ export default function AnalyticsPage({
                             </div>
                             <div className="an-attn-meta">
                               <strong style={{ color: "var(--c-text)", fontWeight: 600 }}>
-                                ${shownAmt?.toFixed(2) ?? "—"}
+                                {currencySymbol()}{shownAmt?.toFixed(2) ?? "—"}
                               </strong>{" "}
                               · {row.driver_name} · {fmtDate(when)}
                               {row.stripe_dispute_id && ` · ${t("settle.disputeRef", { id: row.stripe_dispute_id })}`}
@@ -4711,7 +4712,7 @@ export default function AnalyticsPage({
                             </td>
                             <td className="an-td primary">{row.driver_name}</td>
                             <td className="an-td" style={{ color: "var(--c-text)", fontWeight: 600 }}>
-                              {row.fare_final != null ? `$${row.fare_final.toFixed(2)}` : "—"}
+                              {row.fare_final != null ? `${currencySymbol()}${row.fare_final.toFixed(2)}` : "—"}
                             </td>
                             <td className="an-td">
                               <span style={{ display: "flex", alignItems: "center" }}>
@@ -5054,7 +5055,7 @@ export default function AnalyticsPage({
                       <div className="an-kpi-card">
                         <div className="an-kpi-label">{t("analytics.totalEarnings")}</div>
                         <div className="an-kpi-value" style={{ color: "var(--c-green)" }}>
-                          ${totalEarnings.toFixed(2)}
+                          {currencySymbol()}{totalEarnings.toFixed(2)}
                         </div>
                         <div className="an-kpi-sub">{t("analytics.faresCollectedByDrivers")}</div>
                       </div>
@@ -5126,7 +5127,7 @@ export default function AnalyticsPage({
                               </div>
                             </div>
                             <div>
-                              <div className="an-dl-earn-val">${d.earnings.toFixed(2)}</div>
+                              <div className="an-dl-earn-val">{currencySymbol()}{d.earnings.toFixed(2)}</div>
                               <div className="an-dl-earn-track">
                                 <div
                                   className="an-dl-earn-fill"
@@ -5140,8 +5141,8 @@ export default function AnalyticsPage({
                                 <div className="an-dl-split-card" style={{ width: `${cardPct}%` }} />
                               </div>
                               <div className="an-dl-split-legend">
-                                <span style={{ color: "var(--c-amber-text)" }}>${d.cashEarnings.toFixed(0)}</span>
-                                <span style={{ color: "var(--c-green)" }}>${d.cardEarnings.toFixed(0)}</span>
+                                <span style={{ color: "var(--c-amber-text)" }}>{currencySymbol()}{d.cashEarnings.toFixed(0)}</span>
+                                <span style={{ color: "var(--c-green)" }}>{currencySymbol()}{d.cardEarnings.toFixed(0)}</span>
                               </div>
                             </div>
                             <div className="an-dl-rating">
@@ -5223,7 +5224,7 @@ export default function AnalyticsPage({
                                   className="an-dm-stat-value"
                                   style={{ color: "var(--c-green)" }}
                                 >
-                                  ${d.earnings.toFixed(2)}
+                                  {currencySymbol()}{d.earnings.toFixed(2)}
                                 </div>
                                 <div className="an-dm-stat-sub">
                                   {diffPct >= 0 ? "▲" : "▼"}{" "}
@@ -5244,11 +5245,11 @@ export default function AnalyticsPage({
                                   style={{ fontSize: 15 }}
                                 >
                                   <span style={{ color: "var(--c-amber-text)" }}>
-                                    ${d.cashEarnings.toFixed(0)}
+                                    {currencySymbol()}{d.cashEarnings.toFixed(0)}
                                   </span>
                                   <span style={{ color: "var(--c-text-3)" }}> / </span>
                                   <span style={{ color: "var(--c-green)" }}>
-                                    ${d.cardEarnings.toFixed(0)}
+                                    {currencySymbol()}{d.cardEarnings.toFixed(0)}
                                   </span>
                                 </div>
                                 <div className="an-dm-stat-sub">
@@ -5591,7 +5592,7 @@ export default function AnalyticsPage({
                               ? `${inv.pickup_address} → ${inv.dropoff_address}`
                               : inv.pickup_address ?? "—"}
                           </td>
-                          <td className="an-td green">${receiptTotal(inv).toFixed(2)}</td>
+                          <td className="an-td green">{currencySymbol()}{receiptTotal(inv).toFixed(2)}</td>
                           <td className="an-td">{payLabel(inv)}</td>
                         </tr>
                       ))}
@@ -5628,14 +5629,14 @@ export default function AnalyticsPage({
                         [t("analytics.col.payment"), payLabel(selectedReceipt)],
                         ...(selectedReceipt.discount_amount && selectedReceipt.pre_discount_fare != null
                           ? ([
-                              [t("receipt.originalFare"), `$${selectedReceipt.pre_discount_fare.toFixed(2)}`],
-                              [`${t("receipt.discount")}${selectedReceipt.discount_label ? ` — ${selectedReceipt.discount_label}` : ""}`, `-$${selectedReceipt.discount_amount.toFixed(2)}`],
+                              [t("receipt.originalFare"), `${currencySymbol()}${selectedReceipt.pre_discount_fare.toFixed(2)}`],
+                              [`${t("receipt.discount")}${selectedReceipt.discount_label ? ` — ${selectedReceipt.discount_label}` : ""}`, `-${currencySymbol()}${selectedReceipt.discount_amount.toFixed(2)}`],
                             ] as [string, string][])
                           : []),
                         ...(receiptFee(selectedReceipt) > 0
                           ? ([
-                              [t("receipt.fare"), `$${selectedReceipt.fare.toFixed(2)}`],
-                              [t("receipt.bookingFee"), `$${receiptFee(selectedReceipt).toFixed(2)}`],
+                              [t("receipt.fare"), `${currencySymbol()}${selectedReceipt.fare.toFixed(2)}`],
+                              [t("receipt.bookingFee"), `${currencySymbol()}${receiptFee(selectedReceipt).toFixed(2)}`],
                             ] as [string, string][])
                           : []),
                         // Same gate and same stored figures as the printed and
@@ -5646,14 +5647,14 @@ export default function AnalyticsPage({
                           if (!tax.taxed) return [];
                           const taxLabel = tax.label || t("receipt.hst");
                           return [
-                            [t("receipt.subtotalBefore", { taxLabel }), `$${tax.subtotal!.toFixed(2)}`],
+                            [t("receipt.subtotalBefore", { taxLabel }), `${currencySymbol()}${tax.subtotal!.toFixed(2)}`],
                             [
                               t("receipt.taxLine", { taxLabel, rate: tax.rateText }),
-                              `$${tax.amount!.toFixed(2)}`,
+                              `${currencySymbol()}${tax.amount!.toFixed(2)}`,
                             ],
                           ];
                         })(),
-                        [totalLabel, `$${receiptTotal(selectedReceipt).toFixed(2)}`],
+                        [totalLabel, `${currencySymbol()}${receiptTotal(selectedReceipt).toFixed(2)}`],
                       ] as [string, string][]
                     ).map(([lbl, val]) => (
                       <div
@@ -5726,13 +5727,13 @@ export default function AnalyticsPage({
                 [
                   t("rideDetail.fareEstimate"),
                   rideDetail.ride.fare_estimate
-                    ? `$${rideDetail.ride.fare_estimate.toFixed(2)}`
+                    ? `${currencySymbol()}${rideDetail.ride.fare_estimate.toFixed(2)}`
                     : "—",
                 ],
                 [
                   t("rideDetail.fareFinal"),
                   rideDetail.ride.fare_final
-                    ? `$${rideDetail.ride.fare_final.toFixed(2)}`
+                    ? `${currencySymbol()}${rideDetail.ride.fare_final.toFixed(2)}`
                     : "—",
                 ],
                 [t("analytics.col.payment"), payLabel(rideDetail.ride)],
@@ -5741,7 +5742,7 @@ export default function AnalyticsPage({
                       [
                         t("rideDetail.vellonFee"),
                         settlementFigures(rideDetail.ride).vellonFee != null
-                          ? `$${settlementFigures(rideDetail.ride).vellonFee!.toFixed(2)}${
+                          ? `${currencySymbol()}${settlementFigures(rideDetail.ride).vellonFee!.toFixed(2)}${
                               settlementFigures(rideDetail.ride).feeReturned
                                 ? ` (${t("rideDetail.vellonFeeReturned")})`
                                 : rideDetail.ride.platform_fee_percent_at_completion != null
@@ -5754,20 +5755,20 @@ export default function AnalyticsPage({
                         ? ([
                             [
                               t("rideDetail.vellonFeeTax"),
-                              `$${settlementFigures(rideDetail.ride).feeTax.toFixed(2)}`,
+                              `${currencySymbol()}${settlementFigures(rideDetail.ride).feeTax.toFixed(2)}`,
                             ],
                           ] as [string, string][])
                         : []),
                       [
                         t("rideDetail.cardFee"),
                         settlementFigures(rideDetail.ride).cardFee != null
-                          ? `$${settlementFigures(rideDetail.ride).cardFee!.toFixed(2)}`
+                          ? `${currencySymbol()}${settlementFigures(rideDetail.ride).cardFee!.toFixed(2)}`
                           : t("rideDetail.feePending"),
                       ],
                       [
                         t("rideDetail.netSettled"),
                         settlementFigures(rideDetail.ride).net != null
-                          ? `$${settlementFigures(rideDetail.ride).net!.toFixed(2)}`
+                          ? `${currencySymbol()}${settlementFigures(rideDetail.ride).net!.toFixed(2)}`
                           : "—",
                       ],
                       [
@@ -5779,7 +5780,7 @@ export default function AnalyticsPage({
                         ? ([
                             [
                               t("rideDetail.refundedToPassenger"),
-                              `$${(rideDetail.ride.refunded_amount_cents / 100).toFixed(2)}` +
+                              `${currencySymbol()}${(rideDetail.ride.refunded_amount_cents / 100).toFixed(2)}` +
                                 (rideDetail.ride.refund_reason
                                   ? ` (${refundReasonLabel(rideDetail.ride.refund_reason)})`
                                   : ""),
@@ -5789,7 +5790,7 @@ export default function AnalyticsPage({
                               ? ([
                                   [
                                     t("rideDetail.clawedBack"),
-                                    `$${(rideDetail.ride.transfer_reversed_cents / 100).toFixed(2)}`,
+                                    `${currencySymbol()}${(rideDetail.ride.transfer_reversed_cents / 100).toFixed(2)}`,
                                   ],
                                 ] as [string, string][])
                               : []),

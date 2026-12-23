@@ -6,6 +6,7 @@ import { dayStart, zonedDayISO } from "../lib/companyZone";
 import { rideStatusLabel } from "../lib/labels";
 import { formatRideRef } from "../lib/numbering";
 import { downloadCSV, esc, printReport } from "../lib/exports";
+import { companyCurrency } from "../lib/companyMoney";
 
 // A business account's rides, as the taxi company's staff see them (Victor,
 // 2026-12-05): Upcoming (anything not finished) or Past over a date range on
@@ -77,7 +78,7 @@ export default function AccountRides({
 }) {
   const { t, i18n } = useTranslation();
   const money = (cents: number) =>
-    new Intl.NumberFormat(i18n.language, { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" }).format(cents / 100);
+    new Intl.NumberFormat(i18n.language, { style: "currency", currency: companyCurrency(), currencyDisplay: "narrowSymbol" }).format(cents / 100);
   const fromId = useId();
   const toId = useId();
   const today = zonedDayISO();

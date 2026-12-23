@@ -9,6 +9,7 @@ import AccountStatements from "../components/AccountStatements";
 import AccountRides from "../components/AccountRides";
 import AccountApplication, { ApplicationLinkCard, type Application, type ApplicationSettings } from "../components/AccountApplication";
 import { CloseAccountDialog, ClosedOverview } from "../components/CloseAccount";
+import { companyCurrency, currencySymbol } from "../lib/companyMoney";
 
 // Business accounts, as the TAXI COMPANY sees them (mgcj-app
 // .claude/notes/business-accounts-design.md, §2). The business runs its own
@@ -133,7 +134,7 @@ const STATUS_DOT: Record<Member["status"], string> = {
 export default function AccountsPage({ companyId, isAdmin, visible, onPendingApplications }: Props) {
   const { t, i18n } = useTranslation();
   const fmtMoney = (cents: number) =>
-    new Intl.NumberFormat(i18n.language, { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" }).format(cents / 100);
+    new Intl.NumberFormat(i18n.language, { style: "currency", currency: companyCurrency(), currencyDisplay: "narrowSymbol" }).format(cents / 100);
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [activeCounts, setActiveCounts] = useState<Record<string, number>>({});
   const [owingCents, setOwingCents] = useState<Record<string, number>>({});
@@ -1046,7 +1047,7 @@ function AccountOverview({
 }) {
   const { t, i18n } = useTranslation();
   const money = (cents: number) =>
-    new Intl.NumberFormat(i18n.language, { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" }).format(cents / 100);
+    new Intl.NumberFormat(i18n.language, { style: "currency", currency: companyCurrency(), currencyDisplay: "narrowSymbol" }).format(cents / 100);
   // account_month is a calendar date: format it as one, never through a zone.
   const monthName = usage
     ? new Intl.DateTimeFormat(i18n.language, { month: "long", timeZone: "UTC" }).format(new Date(`${usage.month}T00:00:00Z`))
@@ -1348,7 +1349,7 @@ function BillingCard({
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const money = (cents: number) =>
-    new Intl.NumberFormat(i18n.language, { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" }).format(cents / 100);
+    new Intl.NumberFormat(i18n.language, { style: "currency", currency: companyCurrency(), currencyDisplay: "narrowSymbol" }).format(cents / 100);
   // account_month is a calendar date: format it as one, never through a zone.
   const monthName = usage
     ? new Intl.DateTimeFormat(i18n.language, { month: "long", timeZone: "UTC" }).format(new Date(`${usage.month}T00:00:00Z`))
@@ -1452,7 +1453,7 @@ function BillingCard({
         <div className="ac-limit-row">
           <label htmlFor={monthlyId}>{t("accounts.perMonth")}</label>
           <div className="ac-money">
-            <span>$</span>
+            <span>{currencySymbol()}</span>
             <input
               id={monthlyId}
               inputMode="decimal"

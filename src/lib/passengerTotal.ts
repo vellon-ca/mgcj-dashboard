@@ -1,4 +1,5 @@
-// What the passenger pays (or paid) for a ride: fare + booking fee, the one
+
+import { currencySymbol } from "./companyMoney";// What the passenger pays (or paid) for a ride: fare + booking fee, the one
 // price passenger, driver and dispatch lists all show (mgcj-app
 // booking-fee-design.md; the app's copy is src/lib/bookingTotal.ts
 // ridePassengerTotal: change both). Display only. A ride with no fee reads
@@ -23,5 +24,5 @@ export function passengerTotal(ride: {
 
 export function passengerTotalText(ride: Parameters<typeof passengerTotal>[0], empty = "—"): string {
   const total = passengerTotal(ride);
-  return total == null ? empty : `$${total.toFixed(2)}`;
+  return total == null ? empty : `${currencySymbol()}${total.toFixed(2)}`;
 }
