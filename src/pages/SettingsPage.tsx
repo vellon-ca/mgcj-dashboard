@@ -921,7 +921,12 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: P
                               ) : (
                                 <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                                   <button className="vc-btn" onClick={() => openEditClass(vc)}>{t("common.edit")}</button>
-                                  {vehicleClasses.length > 1 && (
+                                  {/* Activate is always offered. Deactivate only
+                                      while another class stays active — keyed on
+                                      ACTIVE classes, not the row count, or a lone
+                                      inactive class (its sibling deleted) can
+                                      never be switched back on. */}
+                                  {(!vc.is_active || vehicleClasses.some(o => o.id !== vc.id && o.is_active)) && (
                                     <button className="vc-btn" onClick={() => toggleClassActive(vc)}>
                                       {vc.is_active ? t("common.deactivate") : t("common.activate")}
                                     </button>
