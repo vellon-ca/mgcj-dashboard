@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { supabase } from "../lib/supabase";
 import { fmtDate } from "../i18n/format";
+import { currencySymbol } from "../lib/companyMoney";
 
 // A business's application for an account with this taxi company, sent
 // through the company's link on corporate.vellon.ca (mgcj-app
@@ -177,7 +178,7 @@ export default function AccountApplication({
               </div>
               <div className="ac-field">
                 <label className="ac-small" htmlFor="app-ceiling">{t("accounts.app.ceiling")}</label>
-                <input id="app-ceiling" className="ac-input" inputMode="decimal" placeholder="$3,000" value={ceiling} disabled={!isAdmin} onChange={(e) => setCeiling(e.target.value)} />
+                <input id="app-ceiling" className="ac-input" inputMode="decimal" placeholder={`${currencySymbol()}3,000`} value={ceiling} disabled={!isAdmin} onChange={(e) => setCeiling(e.target.value)} />
               </div>
               {mode === "invoice" && (
                 <div className="ac-small" role="note" style={{ color: "var(--c-amber-text)", marginBottom: 12 }}>

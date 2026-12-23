@@ -6,6 +6,7 @@ import { logDispatchEvent } from "../lib/logDispatchEvent";
 import { useTranslation } from "react-i18next";
 import { fmtDate, fmtDateTime, fmtTime } from "../i18n/format";
 import { ESC_REASON_KEYS, FLAG_REASON_ORDER, REPORT_REASON_KEYS } from "../lib/labels";
+import { currencySymbol } from "../lib/companyMoney";
 
 const esc = (s: string | null | undefined) =>
   (s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -367,7 +368,7 @@ export default function ReportsPage({ onBadgeChange, isActive, companyId, adminI
     ${rideDate ? `<div class="row"><div class="row-label">${esc(t("reports.rideDate"))}</div><div class="row-value">${esc(rideDate)}</div></div>` : ""}
     ${r.ride_pickup ? `<div class="row"><div class="row-label">${esc(t("reports.pickup"))}</div><div class="row-value">${esc(r.ride_pickup)}</div></div>` : ""}
     ${r.ride_dropoff ? `<div class="row"><div class="row-label">${esc(t("reports.dropoff"))}</div><div class="row-value">${esc(r.ride_dropoff)}</div></div>` : ""}
-    ${r.ride_fare != null ? `<div class="row"><div class="row-label">${esc(t("reports.fare"))}</div><div class="row-value bold">$${Number(r.ride_fare).toFixed(2)}</div></div>` : ""}
+    ${r.ride_fare != null ? `<div class="row"><div class="row-label">${esc(t("reports.fare"))}</div><div class="row-value bold">${currencySymbol()}${Number(r.ride_fare).toFixed(2)}</div></div>` : ""}
   </div>` : ""}
 
   <div class="section">
@@ -952,7 +953,7 @@ export default function ReportsPage({ onBadgeChange, isActive, companyId, adminI
                       <div className="rp-detail-row">
                         <div className="rp-detail-label">{t("reports.fare")}</div>
                         <div className="rp-detail-value" style={{ fontWeight: 600, color: "var(--c-green)" }}>
-                          ${Number(selected.ride_fare).toFixed(2)}
+                          {currencySymbol()}{Number(selected.ride_fare).toFixed(2)}
                         </div>
                       </div>
                     )}

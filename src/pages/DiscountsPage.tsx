@@ -5,6 +5,7 @@ import { logDispatchEvent } from "../lib/logDispatchEvent";
 import { useTranslation } from "react-i18next";
 import { fmtDate } from "../i18n/format";
 import { dayStart, zonedDayISO } from "../lib/companyZone";
+import { currencySymbol } from "../lib/companyMoney";
 
 interface Institution {
   id: string;
@@ -680,7 +681,7 @@ export default function DiscountsPage({ companyId, adminId }: Props) {
                         <span className="dc-code-meta-value">
                           {c.amount_type === "percent"
                             ? `${c.amount}%`
-                            : `$${c.amount.toFixed(2)}`}
+                            : `${currencySymbol()}${c.amount.toFixed(2)}`}
                         </span>
                       </div>
                       <div className="dc-code-meta-item">

@@ -40,6 +40,7 @@ import { useTheme } from "../theme/ThemeContext";
 import { mapStyle } from "../theme/tokens";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM } from "../lib/serviceAreaFraming";
 import { Trans, useTranslation } from "react-i18next";
+import { currencySymbol } from "../lib/companyMoney";
 
 interface Props {
   companyId: string;
@@ -1078,7 +1079,7 @@ function AreaPrice({
       {mode !== "inherit" && (
         <>
           <div className="sa-amount">
-            {mode === "flat" && <span>$</span>}
+            {mode === "flat" && <span>{currencySymbol()}</span>}
             <input
               type="number"
               step="any"

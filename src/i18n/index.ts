@@ -18,6 +18,7 @@ import frBase from "./locales/fr.json";
 import enCountries from "./locales/countries/en.json";
 import frCountries from "./locales/countries/fr.json";
 import { DEFAULT_LOCALE } from "./locales";
+import { moneyVars } from "../lib/companyMoney";
 
 // Country names are nested INTO `translation` as `countries.<ISO>` rather than
 // given their own namespace, so `check:i18n` — which compares the locale files
@@ -70,6 +71,8 @@ export function startI18n(initialLocale: string) {
       // too — not in this setting, which would mangle every apostrophe in the
       // React-rendered 99% to fix the 1%.
       escapeValue: false,
+      // The company's currency symbol, `{{cur}}` in any string.
+      defaultVariables: moneyVars,
     },
     returnNull: false,
   });

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "../lib/supabase";
 import { setCompanyTimeZone } from "../lib/companyZone";
+import { setCompanyCurrency } from "../lib/companyMoney";
 import type { Profile } from "../types";
 import type { Session } from "@supabase/supabase-js";
 
@@ -147,10 +148,11 @@ export function useAuth() {
       if (data?.company_id) {
         const { data: company } = await supabase
           .from("companies")
-          .select("name, timezone")
+          .select("name, timezone, currency")
           .eq("id", data.company_id)
           .maybeSingle();
         setCompanyTimeZone(company?.timezone ?? null);
+        setCompanyCurrency(company?.currency ?? null);
         setCompanyName(company?.name ?? null);
       }
 
@@ -177,6 +179,7 @@ export function useAuth() {
     setProfile(null);
     setCompanyName(null);
     setCompanyTimeZone(null);
+    setCompanyCurrency(null);
   }
 
   return { session, profile, companyName, loading, signOut };

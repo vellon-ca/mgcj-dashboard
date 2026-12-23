@@ -4,6 +4,7 @@ import { logDispatchEvent } from "../lib/logDispatchEvent";
 import { useTranslation } from "react-i18next";
 import { fmtDate, fmtDateTime, fmtTime } from "../i18n/format";
 import { dayStart, fromDateTimeLocal, toDateTimeLocal } from "../lib/companyZone";
+import { currencySymbol } from "../lib/companyMoney";
 
 // The announcement / offer composer. Design: mgcj-app
 // .claude/notes/announcements-design.md (step 4). What the app does with each
@@ -116,7 +117,7 @@ async function shrinkImage(file: File): Promise<{ blob: Blob; width: number; hei
 }
 
 function codeTerms(c: Pick<CodeRow, "amount_type" | "amount">): string {
-  return c.amount_type === "percent" ? `${c.amount}%` : `$${Number(c.amount).toFixed(2)}`;
+  return c.amount_type === "percent" ? `${c.amount}%` : `${currencySymbol()}${Number(c.amount).toFixed(2)}`;
 }
 
 const EMPTY_FORM = {
@@ -1116,7 +1117,7 @@ export default function AnnouncementsPage({ companyId, adminId, isAdmin, visible
                             <>
                               <div className="mp-stat"><b>{s.claimed}</b>{t("announcements.statSaved")}</div>
                               <div className="mp-stat"><b>{s.redeemed}</b>{t("announcements.statRides")}</div>
-                              <div className="mp-stat"><b>${Number(s.discounted).toFixed(2)}</b>{t("announcements.statDiscounted")}</div>
+                              <div className="mp-stat"><b>{currencySymbol()}{Number(s.discounted).toFixed(2)}</b>{t("announcements.statDiscounted")}</div>
                             </>
                           )}
                         </div>

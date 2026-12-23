@@ -12,6 +12,7 @@ import {
   type CourierHours,
   type Weekday,
 } from "../lib/courier";
+import { currencySymbol } from "../lib/companyMoney";
 
 // Settings → Courier (mgcj-app .claude/notes/courier-design.md, slice 4).
 //
@@ -277,7 +278,7 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
 
   const money = (v: string, set: (s: string) => void, step = "0.25") => (
     <div className="st-input-wrap">
-      <span className="st-prefix">$</span>
+      <span className="st-prefix">{currencySymbol()}</span>
       <input
         className="st-input"
         type="number"
@@ -437,12 +438,12 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
             <div className="st-divider" />
             <div className="cs-fee">
               <span>{t("courier.vellonFee")}</span>
-              <span>${vellonFee.toFixed(2)}</span>
+              <span>{currencySymbol()}{vellonFee.toFixed(2)}</span>
             </div>
             {priorityFee != null && (
               <div className="cs-fee">
                 <span>{t("courier.priorityFee")}</span>
-                <span>${priorityFee.toFixed(2)}</span>
+                <span>{currencySymbol()}{priorityFee.toFixed(2)}</span>
               </div>
             )}
             <p className="cs-note">{t("courier.vellonFeesNote")}</p>
