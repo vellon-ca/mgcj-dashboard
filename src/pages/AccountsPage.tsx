@@ -1478,7 +1478,11 @@ function BillingCard({
             disabled={!isAdmin}
             onChange={(e) => setTerms(e.target.value)}
           />
-          <div className="ac-small">{t("accounts.termsNote")}</div>
+          {/* The $500 rule is Canadian (SOR/91-45), so only a CAD company sees it. */}
+          <div className="ac-small">
+            {t("accounts.termsNote")}
+            {companyCurrency() === "CAD" && ` ${t("accounts.termsNoteCanadaTax")}`}
+          </div>
         </div>}
         {msg && (
           <div className="ac-small" style={{ marginTop: 8, color: msg.ok ? "var(--c-green)" : "var(--c-red)" }}>
