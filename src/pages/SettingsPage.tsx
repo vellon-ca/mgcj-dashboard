@@ -6,6 +6,7 @@ import { useSubView } from "../lib/viewPath";
 import { supabase } from "../lib/supabase";
 import { invokeFunction } from "../lib/invokeFunction";
 import CardPaymentsSection from "../components/CardPaymentsSection";
+import VellonBillingSection from "../components/VellonBillingSection";
 import { logDispatchEvent } from "../lib/logDispatchEvent";
 import ServiceAreasSection from "../components/ServiceAreasSection";
 import CourierSettingsSection from "../components/CourierSettingsSection";
@@ -18,6 +19,8 @@ interface Props {
   isAdmin: boolean;
   /** DashboardPage's live roster, for Settings → Courier's driver list. */
   drivers: RosterDriver[];
+  /** Opens the ride detail over whatever is on screen (Vellon billing's lines). */
+  onOpenRide: (id: string) => void;
 }
 
 type Section =
@@ -26,6 +29,7 @@ type Section =
   | "vehicle_classes"
   | "numbering"
   | "payments"
+  | "vellon_billing"
   | "courier"
   | "language"
   | "support"
@@ -112,7 +116,7 @@ function iconEmoji(slug: string | null): string {
   return CLASS_ICON_CHOICES.find(c => c.slug === slug)?.emoji ?? "\u{1F697}";
 }
 
-export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: Props) {
+export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onOpenRide }: Props) {
   const { t } = useTranslation();
   const { localeMode, setLocaleMode, available } = useLocale();
   const SECTIONS: { id: Section; label: string }[] = isAdmin
@@ -122,6 +126,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: P
         { id: "vehicle_classes", label: t("settings.sections.vehicleClasses") },
         { id: "numbering", label: t("settings.sections.numbering") },
         { id: "payments", label: t("settings.sections.payments") },
+        { id: "vellon_billing", label: t("billing.title") },
         { id: "courier", label: t("courier.title") },
         { id: "language", label: t("language.title") },
         { id: "team", label: t("settings.sections.team") },
@@ -1165,6 +1170,8 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers }: P
 
 
           {section === "payments" && <CardPaymentsSection companyId={companyId} />}
+
+          {section === "vellon_billing" && <VellonBillingSection onOpenRide={onOpenRide} />}
 
           {section === "courier" && (
             <CourierSettingsSection companyId={companyId} adminId={adminId} isAdmin={isAdmin} drivers={drivers} />
