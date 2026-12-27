@@ -13,6 +13,7 @@ import {
   type Weekday,
 } from "../lib/courier";
 import { currencySymbol } from "../lib/companyMoney";
+import { rateFromKm, rateToKm, weightFromKg, weightToKg, weightUnit } from "../lib/companyUnits";
 
 // Settings → Courier (mgcj-app .claude/notes/courier-design.md, slice 4).
 //
@@ -81,6 +82,7 @@ const str = (n: number | null | undefined) => (n == null ? "" : String(n));
 export default function CourierSettingsSection({ companyId, adminId, isAdmin, drivers }: Props) {
   const { t } = useTranslation();
   const ro = !isAdmin;
+  const maxWeightLimit = weightFromKg(MAX_WEIGHT_KG);
 
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
@@ -91,7 +93,7 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
   const [enabled, setEnabled] = useState(false);
   const [pricing, setPricing] = useState<"own" | "ride_fare">("own");
   const [base, setBase] = useState("");
-  const [perKm, setPerKm] = useState("");
+  const [rate, setRate] = useState("");
   const [minimum, setMinimum] = useState("");
   const [large, setLarge] = useState("0");
   const [alwaysOpen, setAlwaysOpen] = useState(true);
@@ -131,12 +133,12 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
       setEnabled(c.courier_enabled);
       setPricing(c.courier_pricing);
       setBase(str(c.courier_base));
-      setPerKm(str(c.courier_per_km));
+      setRate(c.courier_per_km == null ? "" : str(rateFromKm(c.courier_per_km)));
       setMinimum(str(c.courier_minimum));
       setLarge(str(c.courier_large_surcharge));
       setAlwaysOpen(c.courier_hours == null);
       setDays(toDays(c.courier_hours));
-      setMaxWeight(str(c.courier_max_weight_kg));
+      setMaxWeight(str(weightFromKg(c.courier_max_weight_kg)));
       setMaxValue(str(c.courier_max_value));
       setExtra((c.courier_prohibited_extra ?? []).join("\n"));
       setNewDriversAllowed(c.courier_new_drivers_allowed);
@@ -153,7 +155,7 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
     setError(null);
   };
 
-  const ratesOk = pricing === "ride_fare" || ownRatesSet(num(base), num(perKm), num(minimum));
+  const ratesOk = pricing === "ride_fare" || ownRatesSet(num(base), num(rate), num(minimum));
 
   async function save() {
     if (ro) return;
@@ -162,10 +164,11 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
       setError(t("courier.errRatesFirst"));
       return;
     }
+    const perUnit = num(rate);
     const weight = num(maxWeight);
     const value = num(maxValue);
-    if (weight == null || weight <= 0 || weight > MAX_WEIGHT_KG) {
-      setError(t("courier.errWeight", { max: MAX_WEIGHT_KG }));
+    if (weight == null || weight <= 0 || weight > maxWeightLimit) {
+      setError(t("courier.errWeight", { max: maxWeightLimit }));
       return;
     }
     if (value == null || value <= 0 || value > MAX_VALUE) {
@@ -191,11 +194,11 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
         courier_enabled: enabled,
         courier_pricing: pricing,
         courier_base: num(base),
-        courier_per_km: num(perKm),
+        courier_per_km: perUnit == null ? null : rateToKm(perUnit),
         courier_minimum: num(minimum),
         courier_large_surcharge: num(large) ?? 0,
         courier_hours: alwaysOpen ? null : fromDays(days),
-        courier_max_weight_kg: weight,
+        courier_max_weight_kg: weightToKg(weight),
         courier_max_value: value,
         courier_prohibited_extra: extras,
         courier_new_drivers_allowed: newDriversAllowed,
@@ -406,7 +409,7 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
               <div className="st-field-text">
                 <span className="st-field-label">{t("courier.perKm")}</span>
               </div>
-              {money(perKm, setPerKm, "0.05")}
+              {money(rate, setRate, "0.05")}
             </div>
             <div className="st-divider" />
             <div className="st-field-row">
@@ -548,14 +551,14 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
         <div className="st-field-row">
           <div className="st-field-text">
             <span className="st-field-label">{t("courier.maxWeight")}</span>
-            <span className="st-field-hint">{t("courier.maxWeightHint", { max: MAX_WEIGHT_KG })}</span>
+            <span className="st-field-hint">{t("courier.maxWeightHint", { max: maxWeightLimit })}</span>
           </div>
           <div className="st-input-wrap">
             <input
               className="st-input"
               type="number"
               min="0.5"
-              max={MAX_WEIGHT_KG}
+              max={maxWeightLimit}
               step="0.5"
               value={maxWeight}
               disabled={ro}
@@ -564,7 +567,7 @@ export default function CourierSettingsSection({ companyId, adminId, isAdmin, dr
                 dirty();
               }}
             />
-            <span className="st-suffix">{t("courier.kg")}</span>
+            <span className="st-suffix">{weightUnit()}</span>
           </div>
         </div>
         <div className="st-divider" />

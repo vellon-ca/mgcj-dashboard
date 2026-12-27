@@ -12,8 +12,11 @@ const SYMBOLS: Record<string, string> = { CAD: "$", USD: "$", GBP: "Â£", EUR: "â
 
 let currency = "CAD";
 
-/** `{{cur}}` in translated strings. i18next reads this object on every call. */
-export const moneyVars = { cur: "$" };
+/** `{{cur}}` in translated strings. i18next reads this object on every call.
+ *  `du` and `wu`, the distance and weight units, are set by companyUnits.ts. */
+export const moneyVars: { cur: string; du: "km" | "mi"; wu: "kg" | "lb" } = {
+  cur: "$", du: "km", wu: "kg",
+};
 
 /** Set from the signed-in admin's `companies.currency`; null resets. */
 export function setCompanyCurrency(next: string | null | undefined): void {

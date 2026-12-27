@@ -35,6 +35,11 @@ export function searchCountries(): string[] {
   return COUNTRIES[code].search;
 }
 
+/** ISO code, upper case: the country a phone field starts on. */
+export function companyCountry(): string {
+  return code;
+}
+
 /** The company's own country alone, for picking the city it works from. */
 export function homeCountry(): string {
   return code.toLowerCase();

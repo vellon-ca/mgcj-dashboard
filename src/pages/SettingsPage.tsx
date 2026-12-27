@@ -12,6 +12,7 @@ import ServiceAreasSection from "../components/ServiceAreasSection";
 import CourierSettingsSection from "../components/CourierSettingsSection";
 import type { RosterDriver } from "../lib/driverRanking";
 import { currencySymbol } from "../lib/companyMoney";
+import { rateFromKm, rateToKm } from "../lib/companyUnits";
 
 interface Props {
   companyId: string;
@@ -151,7 +152,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
 
   // Pricing state
   const [baseFare, setBaseFare] = useState("");
-  const [ratePerKm, setRatePerKm] = useState("");
+  const [rateInput, setRateInput] = useState("");
   // Contact state — its own save flags, mirroring Numbering. Sharing Pricing's
   // `saved`/`saving` would light up the wrong button in the wrong pane.
   const [dispatchPhone, setDispatchPhone] = useState("");
@@ -160,7 +161,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
   const [contactSaved, setContactSaved] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
   const [savedBaseFare, setSavedBaseFare] = useState("");
-  const [savedRatePerKm, setSavedRatePerKm] = useState("");
+  const [savedRate, setSavedRate] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -413,9 +414,9 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
       .then(({ data }) => {
         if (data) {
           setBaseFare(String(data.base_fare ?? 4));
-          setRatePerKm(String(data.rate_per_km ?? 1.8));
+          setRateInput(String(rateFromKm(data.rate_per_km ?? 1.8)));
           setSavedBaseFare(String(data.base_fare ?? 4));
-          setSavedRatePerKm(String(data.rate_per_km ?? 1.8));
+          setSavedRate(String(rateFromKm(data.rate_per_km ?? 1.8)));
           setDispatchPhone(data.phone ?? "");
           setSupportEmail(data.support_email ?? "");
           setCarPrefix(data.car_number_prefix ?? "");
@@ -577,7 +578,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
     setError(null);
     setSaved(false);
     const base = parseFloat(baseFare);
-    const rate = parseFloat(ratePerKm);
+    const rate = parseFloat(rateInput);
     if (isNaN(base) || base < 0) { setError(t("settings.errBaseFare")); return; }
     if (isNaN(rate) || rate < 0) { setError(t("settings.errRatePerKm")); return; }
     setSaving(true);
@@ -585,7 +586,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
       .from("companies")
       .update({
         base_fare: base,
-        rate_per_km: rate,
+        rate_per_km: rateToKm(rate),
       })
       .eq("id", companyId);
     setSaving(false);
@@ -598,12 +599,12 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
       details: {
         base_fare_from: parseFloat(savedBaseFare),
         base_fare_to: base,
-        rate_per_km_from: parseFloat(savedRatePerKm),
-        rate_per_km_to: rate,
+        rate_per_km_from: rateToKm(parseFloat(savedRate)),
+        rate_per_km_to: rateToKm(rate),
       },
     });
     setSavedBaseFare(String(base));
-    setSavedRatePerKm(String(rate));
+    setSavedRate(String(rate));
   }
 
   async function saveContact() {
@@ -836,7 +837,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
                     </thead>
                     <tbody>
                       {vehicleClasses.map((vc) => {
-                        const baseRate = parseFloat(savedRatePerKm) || 0;
+                        const baseRate = parseFloat(savedRate) || 0;
                         const effectiveRate = baseRate * (1 + vc.surcharge_percent / 100);
                         const isEditing = editingClassId === vc.id;
                         const editSurchargeNum = parseFloat(editSurcharge) || 0;
@@ -997,7 +998,7 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
                       </label>
                       {newSurcharge && !isNaN(parseFloat(newSurcharge)) && (
                         <div style={{ fontSize: 12, color: 'var(--c-text-2)', marginBottom: 10 }}>
-                          {t("settings.vcEffectiveRateInline")} <span className="vc-rate-preview">{currencySymbol()}{((parseFloat(savedRatePerKm) || 0) * (1 + parseFloat(newSurcharge) / 100)).toFixed(2)}{t("common.perKm")}</span>
+                          {t("settings.vcEffectiveRateInline")} <span className="vc-rate-preview">{currencySymbol()}{((parseFloat(savedRate) || 0) * (1 + parseFloat(newSurcharge) / 100)).toFixed(2)}{t("common.perKm")}</span>
                         </div>
                       )}
                       {addError && <div className="vc-error">{addError}</div>}
@@ -1075,8 +1076,8 @@ export default function SettingsPage({ companyId, adminId, isAdmin, drivers, onO
                         type="number"
                         min="0"
                         step="0.05"
-                        value={ratePerKm}
-                        onChange={e => { setRatePerKm(e.target.value); setSaved(false); }}
+                        value={rateInput}
+                        onChange={e => { setRateInput(e.target.value); setSaved(false); }}
                       />
                       <span className="st-suffix">{t("common.perKm")}</span>
                     </div>

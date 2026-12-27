@@ -42,6 +42,7 @@ import { homeCountry, searchCountries } from "../lib/companyCountry";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM } from "../lib/serviceAreaFraming";
 import { Trans, useTranslation } from "react-i18next";
 import { currencySymbol } from "../lib/companyMoney";
+import { defaultCircleMetres, distanceNumber } from "../lib/companyUnits";
 
 interface Props {
   companyId: string;
@@ -286,13 +287,13 @@ export default function ServiceAreasSection({ companyId, layout = "fill" }: Prop
           if (!mode || !ll) return;
 
           if (mode === "circle") {
-            // One click is the whole interaction: drop a 2 km circle, then let
+            // One click is the whole interaction: drop a default circle, then let
             // them drag it to size. Asking for a centre AND a radius before
             // anything exists is the fiddly version this replaces.
             createArea({
               kind: "circle",
               center: { lat: ll.lat(), lng: ll.lng() },
-              radiusM: 2000,
+              radiusM: defaultCircleMetres(),
             });
             return;
           }
@@ -355,7 +356,7 @@ export default function ServiceAreasSection({ companyId, layout = "fill" }: Prop
         }
 
         // Place search: the fast path to a destination area. Picking a result
-        // recentres and drops a default 2 km circle the owner can then drag.
+        // recentres and drops a default circle the owner can then drag.
         if (searchInputRef.current) {
           const ac = new google.maps.places.Autocomplete(searchInputRef.current, {
             componentRestrictions: { country: searchCountries() },
@@ -371,7 +372,7 @@ export default function ServiceAreasSection({ companyId, layout = "fill" }: Prop
             createArea({
               kind: "circle",
               center: { lat: loc.lat(), lng: loc.lng() },
-              radiusM: 2000,
+              radiusM: defaultCircleMetres(),
               name: place.name ?? undefined,
               // A searched place is almost always a DESTINATION (the airport,
               // the hospital in the next town), not somewhere they park cars.
@@ -879,7 +880,7 @@ export default function ServiceAreasSection({ companyId, layout = "fill" }: Prop
               <div className="sa-meta">
                 {a.shape_kind === "circle"
                   ? t("serviceAreas.circleRadius", {
-                      km: (Number(a.radius_m ?? 0) / 1000).toFixed(1),
+                      dist: distanceNumber(Number(a.radius_m ?? 0) / 1000),
                     })
                   : t("serviceAreas.drawnArea")}
                 {a.pricing_mode === "flat" && a.flat_fare != null &&

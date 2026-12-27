@@ -247,7 +247,3 @@ export function formatDuration(ms: number): string {
   const m = mins % 60;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
-
-export function formatKm(metres: number): string {
-  return `${(metres / 1000).toFixed(1)} km`;
-}

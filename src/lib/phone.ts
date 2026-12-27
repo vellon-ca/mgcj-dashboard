@@ -28,6 +28,7 @@
 // The COUNTRY-SELECTOR LAYER at the bottom is what the fields actually render:
 // asking a user to remember their own dialling code AND to lead with a '+' is
 // a smaller trap than the old one but still a trap.
+import { companyCountry } from './companyCountry'
 import { COUNTRY_DIAL_CODES, MAIN_COUNTRY_BY_DIAL } from './countries'
 
 export const E164_RE = /^\+[1-9]\d{7,14}$/
@@ -124,8 +125,10 @@ export function formatPhoneDisplay(raw: string | null | undefined): string {
 // ───────────────────────────────────────────────────────────────────────────
 
 
-/** The company's own region: the default chip, and the '+1' tie-break. */
-export const DEFAULT_COUNTRY_ISO = 'CA'
+/** The company's own country: the default chip, and the '+1' tie-break, so a
+ *  US company sees the US flag on '+1' and a Canadian one sees Canada. A
+ *  function, because the company is only known after sign-in. */
+export const defaultCountryIso = companyCountry
 
 const DIAL_BY_ISO = new Map(COUNTRY_DIAL_CODES)
 const MAIN_BY_DIAL = new Map(MAIN_COUNTRY_BY_DIAL)
@@ -214,8 +217,8 @@ export function splitInternational(raw: string): { iso: string; national: string
  * them, so a Canadian's stored '+1902…' shows Canada rather than the US.
  */
 function isoForDial(dial: string): string {
-  if (DIAL_BY_ISO.get(DEFAULT_COUNTRY_ISO) === dial) return DEFAULT_COUNTRY_ISO
-  return MAIN_BY_DIAL.get(dial) ?? COUNTRY_DIAL_CODES.find(([, d]) => d === dial)?.[0] ?? DEFAULT_COUNTRY_ISO
+  if (DIAL_BY_ISO.get(defaultCountryIso()) === dial) return defaultCountryIso()
+  return MAIN_BY_DIAL.get(dial) ?? COUNTRY_DIAL_CODES.find(([, d]) => d === dial)?.[0] ?? defaultCountryIso()
 }
 
 /**
@@ -226,7 +229,7 @@ function isoForDial(dial: string): string {
  * being refused — that is every existing user.
  */
 export function partsFromStored(raw: string | null | undefined): { iso: string; national: string } {
-  const fallback = { iso: DEFAULT_COUNTRY_ISO, national: '' }
+  const fallback = { iso: defaultCountryIso(), national: '' }
   if (!raw) return fallback
   const split = splitInternational(raw)
   if (split) return split
