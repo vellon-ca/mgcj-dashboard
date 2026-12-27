@@ -32,6 +32,7 @@ import {
   rideStatusLabel,
   SETTLEMENT_ROUTE_KEYS,
 } from "../lib/labels";
+import { fetchPaybacks, useRidePayback } from "../lib/vellonBilling";
 import { canOfferRefund, isDirectCharge, paidByCard, settlementFigures, settlementRouteOf } from "../lib/rideSettlement";
 import RefundRideModal from "../components/RefundRideModal";
 import Icon from "../components/Icon";
@@ -165,6 +166,8 @@ interface SettlementRideRow {
   transfer_amount_cents: number | null;
   driver_name: string;
   settlement_route: string;
+  // Towards what the company owes Vellon; already off transfer_amount_cents.
+  payback_cents?: number;
   settlement_resolved_at: string | null;
   stripe_dispute_id: string | null;
   // 'ride' | 'delivery' (courier slice 10a).
@@ -786,12 +789,14 @@ export default function AnalyticsPage({
   companyId,
   dispatcherId,
   isAdmin,
+  onOpenBilling,
 }: {
   companyName?: string | null;
   companyId: string;
   dispatcherId: string;
   // Gates the Refund action only; the server checks the role again.
   isAdmin: boolean;
+  onOpenBilling: () => void;
 }) {
   const { t } = useTranslation();
   // Real colour values for the charts: recharts writes SVG attributes, where a
@@ -847,6 +852,11 @@ export default function AnalyticsPage({
     () => zonedParts(new Date()).year,
   );
   const [rideDetail, setRideDetail] = useState<RideDetailModal | null>(null);
+  // What the open ride paid towards what the company owes Vellon.
+  const ridePayback = useRidePayback(
+    rideDetail && isDirectCharge(rideDetail.ride) ? rideDetail.ride.id : null,
+    rideDetail?.ride.application_fee_cents,
+  );
   const [driverDetail, setDriverDetail] = useState<DriverStat | null>(null);
   const [printingRide, setPrintingRide] = useState(false);
 
@@ -921,7 +931,7 @@ export default function AnalyticsPage({
   } | null>(null);
   // Card fee breakdown (company_settles view). Gross fares decomposed into what
   // the company kept (net) vs what Vellon and Stripe took, over settled rides.
-  // Reconciles: gross = net + vellon_fee + stripe_fee. Only fetched/used when the
+  // Reconciles: gross = net + vellon_fee + stripe_fee + the rest below. Only fetched/used when the
   // company is company_settles; driver_direct uses the route rollup instead.
   const [feeBreakdown, setFeeBreakdown] = useState<{
     paid_rides: number;
@@ -933,6 +943,9 @@ export default function AnalyticsPage({
     refunded: number;
     // GST/HST Vellon charged on top of its fee (0 while untaxed).
     fee_tax: number;
+    // Card rides that also paid towards what the company owes Vellon.
+    payback: number;
+    payback_rides: number;
   } | null>(null);
   const [feeBreakdownLoading, setFeeBreakdownLoading] = useState(true);
   // Donut hover for the fee-composition chart: "net" | "vellon" | "stripe".
@@ -1545,6 +1558,8 @@ export default function AnalyticsPage({
           net_total: Number(row?.net_total ?? 0),
           refunded: Number(row?.refunded ?? 0),
           fee_tax: Number(row?.fee_tax ?? 0),
+          payback: Number(row?.payback ?? 0),
+          payback_rides: Number(row?.payback_rides ?? 0),
         });
       }
     } finally {
@@ -1656,7 +1671,10 @@ export default function AnalyticsPage({
       ].sort((a: any, b: any) => (b.completed_at ?? "").localeCompare(a.completed_at ?? ""));
 
       const driverIds = rides.map((r: any) => r.driver_id).filter(Boolean);
-      const profileMap = await batchProfiles(driverIds);
+      const [profileMap, paybacks] = await Promise.all([
+        batchProfiles(driverIds),
+        fetchPaybacks(rides.filter((r: any) => isDirectCharge(r)).map((r: any) => r.id)),
+      ]);
 
       setSettlementRides(
         rides.map((r: any) => ({
@@ -1672,8 +1690,10 @@ export default function AnalyticsPage({
               ? Math.round(r.fare_final * 100) -
                 (r.application_fee_cents - (r.application_fee_returned_cents ?? 0)) -
                 (r.stripe_processing_fee_cents ?? 0) -
-                (r.refunded_amount_cents ?? 0)
+                (r.refunded_amount_cents ?? 0) -
+                (paybacks?.[r.id] ?? 0)
               : r.transfer_amount_cents,
+          payback_cents: paybacks?.[r.id] ?? 0,
           driver_name: r.driver_id ? (profileMap.get(r.driver_id) ?? "—") : "—",
           // Mirror the RPC -- it buckets a null route as 'direct' or
           // 'unsettled', so the drilldown has to as well or a chip would show
@@ -1812,6 +1832,7 @@ export default function AnalyticsPage({
     const parts = feeBreakdown
       ? [
           { key: "net", name: "Net to you", color: "var(--c-blue)", amt: feeBreakdown.net_total },
+          { key: "payback", name: i18next.t("rideDetail.payback"), color: "var(--c-green)", amt: feeBreakdown.payback },
           { key: "vellon", name: "Vellon fee", color: "var(--c-brand)", amt: feeBreakdown.vellon_fee },
           { key: "feeTax", name: i18next.t("rideDetail.vellonFeeTax"), color: "var(--c-amber)", amt: feeBreakdown.fee_tax },
           { key: "stripe", name: "Stripe fee", color: "var(--c-text-3)", amt: feeBreakdown.stripe_fee },
@@ -1876,6 +1897,7 @@ export default function AnalyticsPage({
       // i18n-ok — a filename.
       `settlements-${period}-${settlementRouteFilter}.csv`,
       [t("csv.date"), t("csv.rideRef"), t("csv.tripType"), t("csv.rideId"), t("csv.driver"), t("csv.fare"),
+       t("rideDetail.payback"),
        t("csv.settlementRoute"), t("csv.dispute"), t("csv.resolvedAt")],
       filteredSettlementRides.map((r) => [
         fmtDate(r.completed_at ?? r.created_at),
@@ -1884,6 +1906,7 @@ export default function AnalyticsPage({
         r.id,
         r.driver_name,
         r.fare_final != null ? r.fare_final.toFixed(2) : "",
+        ((r.payback_cents ?? 0) / 100).toFixed(2),
         settlementShort(r.settlement_route),
         r.stripe_dispute_id ?? "",
         r.settlement_resolved_at ? fmtDate(r.settlement_resolved_at) : "",
@@ -2214,7 +2237,8 @@ export default function AnalyticsPage({
       // passenger-facing receipt document (same printReceipt() is used by
       // the Receipts tab for the customer copy, which never passes this).
       const settledRoute = settlementRouteOf(ride);
-      const figures = settlementFigures(ride);
+      const paybacks = isDirectCharge(ride) ? await fetchPaybacks([ride.id]) : ({} as Record<string, number>);
+      const figures = settlementFigures(ride, paybacks ? (paybacks[ride.id] ?? 0) : null);
       const settlementHtml =
         paidByCard(ride) && settledRoute
           ? `
@@ -2239,7 +2263,12 @@ export default function AnalyticsPage({
             }
             <tr><td style="padding: 3px 0; color: #78350F; font-size: 12px;">${esc(t("rideDetail.cardFee"))}</td><td style="padding: 3px 0; font-size: 12px; text-align: right;">${
               figures.cardFee != null ? `${currencySymbol()}${figures.cardFee.toFixed(2)}` : esc(t("rideDetail.pending"))
-            }</td></tr>
+            }</td></tr>${
+              figures.payback > 0
+                ? `
+            <tr><td style="padding: 3px 0; color: #78350F; font-size: 12px;">${esc(t("rideDetail.payback"))}</td><td style="padding: 3px 0; font-size: 12px; text-align: right;">${currencySymbol()}${figures.payback.toFixed(2)}</td></tr>`
+                : ""
+            }
             <tr><td style="padding: 3px 0; color: #78350F; font-size: 12px; font-weight: 700;">${esc(t("rideDetail.netSettled"))}</td><td style="padding: 3px 0; font-size: 12px; text-align: right; font-weight: 700;">${
               figures.net != null ? `${currencySymbol()}${figures.net.toFixed(2)}` : "—"
             }</td></tr>
@@ -3039,6 +3068,7 @@ export default function AnalyticsPage({
         .an-no-data { color: var(--c-text-2); font-size: 13px; text-align: center; padding: 24px 0; }
         /* ── Settlement rollup hero + charts ── */
         .an-set-hero { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+        .an-set-hero.five { grid-template-columns: 1.5fr 1fr 1fr 1fr 1fr; }
         .an-hero-card { background: var(--c-surface); border: 1px solid var(--c-border-subtle); border-radius: 12px; padding: 15px 16px; }
         .an-hero-card.lead { border-color: var(--c-border); background: var(--c-surface); }
         .an-hero-label { font-size: 10px; font-weight: 600; color: var(--c-text-2); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 7px; display: flex; align-items: center; gap: 6px; }
@@ -3052,6 +3082,8 @@ export default function AnalyticsPage({
         .an-hero-sub.up { color: var(--c-green); }
         .an-hero-sub.down { color: var(--c-red); }
         .an-two-up { display: grid; grid-template-columns: 340px 1fr; gap: 12px; margin-bottom: 20px; }
+        /* The payback line has a longer name, and is cut off at 340px. */
+        .an-two-up.wide { grid-template-columns: minmax(0, 480px) minmax(0, 1fr); }
         .an-donut-wrap { display: flex; align-items: center; gap: 18px; }
         .an-donut-legend { display: flex; flex-direction: column; gap: 9px; flex: 1; min-width: 0; }
         .an-leg { display: flex; align-items: center; gap: 8px; font-size: 12px; }
@@ -3102,8 +3134,8 @@ export default function AnalyticsPage({
           .an-spark-dot { animation: none; }
         }
         @media (max-width: 1000px) {
-          .an-set-hero { grid-template-columns: 1fr 1fr; }
-          .an-two-up { grid-template-columns: 1fr; }
+          .an-set-hero, .an-set-hero.five { grid-template-columns: 1fr 1fr; }
+          .an-two-up, .an-two-up.wide { grid-template-columns: 1fr; }
         }
         .an-x-labels { display: flex; justify-content: space-between; margin-top: 8px; }
         .an-x-label { font-size: 10px; color: var(--c-text-2); }
@@ -4178,7 +4210,7 @@ export default function AnalyticsPage({
                   <>
                     {/* Hero: gross fares decomposed. Net = what landed; the two
                         fees are what was withheld. gross = net + vellon + stripe. */}
-                    <div className="an-set-hero">
+                    <div className={`an-set-hero${feeBreakdown.payback > 0 ? " five" : ""}`}>
                       <div className="an-hero-card lead paid-company">
                         <div className="an-hero-label">
                           <span className="an-dot" style={{ background: "var(--c-blue)" }} />
@@ -4225,10 +4257,34 @@ export default function AnalyticsPage({
                         </div>
                         <div className="an-hero-sub">{t("settle.cardProcessing")}</div>
                       </div>
+
+                      {feeBreakdown.payback > 0 && (
+                        <div className="an-hero-card">
+                          <div className="an-hero-label">
+                            <span className="an-dot" style={{ background: "var(--c-green)" }} />
+                            {t("settle.payback")}
+                          </div>
+                          <div className="an-hero-value">
+                            {currencySymbol()}{feeBreakdown.payback.toFixed(2)}
+                          </div>
+                          <div className="an-hero-sub">
+                            {t("settle.paybackFrom", { count: feeBreakdown.payback_rides })}{" "}
+                            {isAdmin && (
+                              <a
+                                href="/settings/vellon-billing"
+                                style={{ color: "var(--c-brand)", textDecoration: "underline" }}
+                                onClick={(e) => { e.preventDefault(); onOpenBilling(); }}
+                              >
+                                {t("billing.title")}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Two-up: fee-composition donut + daily net-settled flow */}
-                    <div className="an-two-up">
+                    <div className={`an-two-up${feeBreakdown.payback > 0 ? " wide" : ""}`}>
                       <div className="an-chart-card">
                         <div className="an-chart-title">{t("settle.whereEachDollar")}</div>
                         {(() => {
@@ -5765,10 +5821,18 @@ export default function AnalyticsPage({
                           ? `${currencySymbol()}${settlementFigures(rideDetail.ride).cardFee!.toFixed(2)}`
                           : t("rideDetail.feePending"),
                       ],
+                      ...(settlementFigures(rideDetail.ride, ridePayback).payback > 0
+                        ? ([
+                            [
+                              t("rideDetail.payback"),
+                              `${currencySymbol()}${settlementFigures(rideDetail.ride, ridePayback).payback.toFixed(2)}`,
+                            ],
+                          ] as [string, string][])
+                        : []),
                       [
                         t("rideDetail.netSettled"),
-                        settlementFigures(rideDetail.ride).net != null
-                          ? `${currencySymbol()}${settlementFigures(rideDetail.ride).net!.toFixed(2)}`
+                        settlementFigures(rideDetail.ride, ridePayback).net != null
+                          ? `${currencySymbol()}${settlementFigures(rideDetail.ride, ridePayback).net!.toFixed(2)}`
                           : "—",
                       ],
                       [

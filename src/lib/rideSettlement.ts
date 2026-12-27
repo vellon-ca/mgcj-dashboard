@@ -36,14 +36,17 @@ export const isDirectCharge = (r: SettlementFields): boolean =>
 export const settlementRouteOf = (r: SettlementFields): string | null =>
   r.settlement_route ?? (isDirectCharge(r) ? "direct" : null);
 
-/** Dollars. Each is null while the figure it needs is not recorded yet. */
-export function settlementFigures(r: SettlementFields): {
+/** Dollars. Each is null while the figure it needs is not recorded yet.
+ *  `paybackCents`: what the ride paid towards what the company owes Vellon. It is not on the
+ *  ride (drivers and passengers can read those); null = not known, so the net is not either. */
+export function settlementFigures(r: SettlementFields, paybackCents: number | null = 0): {
   vellonFee: number | null;
   /** GST/HST Vellon added on top of its fee; 0 when the fee was not taxed. */
   feeTax: number;
   /** Vellon handed its fee back; vellonFee and feeTax are what it KEPT. */
   feeReturned: boolean;
   cardFee: number | null;
+  payback: number;
   net: number | null;
 } {
   // On a direct charge Stripe's application fee is Vellon's fee PLUS the tax
@@ -68,11 +71,12 @@ export function settlementFigures(r: SettlementFields): {
   // comes off the net. (On a platform charge it moves through the transfer
   // clawback, shown on its own row.) Stripe does not return its cost.
   const refunded = isDirectCharge(r) ? (r.refunded_amount_cents ?? 0) / 100 : 0;
+  const payback = isDirectCharge(r) ? (paybackCents ?? 0) / 100 : 0;
   const net =
-    r.fare_final != null && vellonFee != null && cardFee != null
-      ? r.fare_final - vellonFee - feeTax - cardFee - refunded
+    r.fare_final != null && vellonFee != null && cardFee != null && paybackCents != null
+      ? r.fare_final - vellonFee - feeTax - cardFee - refunded - payback
       : null;
-  return { vellonFee, feeTax, feeReturned: returnedCents > 0, cardFee, net };
+  return { vellonFee, feeTax, feeReturned: returnedCents > 0, cardFee, payback, net };
 }
 
 /** Paid through Stripe on the company's account: a passenger's card, or a

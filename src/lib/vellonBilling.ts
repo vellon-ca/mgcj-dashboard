@@ -29,12 +29,28 @@ export interface BillingMonth {
 
 export interface BillingPayment {
   id: string;
-  /** charge_returned: money that went back to the company, so a negative amount. */
-  kind: "card_charge" | "payment_received" | "charge_returned";
+  /** charge_returned: money that went back to the company, so a negative amount.
+   *  payback: every card ride of one month that paid towards the tab, as one row. */
+  kind: "card_charge" | "payment_received" | "charge_returned" | "payback";
   at: string;
   amount: number;
   brand: string | null;
   last4: string | null;
+  /** payback only: YYYY-MM-01, and how many rides. */
+  month: string | null;
+  rides: number | null;
+}
+
+/** One ride behind a payback row. */
+export interface PaybackRide {
+  ride_id: string;
+  ride_ref: string | null;
+  at: string;
+  amount: number;
+  fare: number | null;
+  paid_by: "card" | "account";
+  service: string | null;
+  account_name: string | null;
 }
 
 /** What can still be done with the card. new: not tried yet. finished, worn: only another
@@ -60,6 +76,8 @@ export interface VellonBilling {
   demo: boolean;
   limit: number;
   payback: number;
+  /** Card rides pay towards the tab now, up to `payback` percent of each fare. */
+  payback_on: boolean;
   /** false = Vellon has paused charging this company. */
   charging: boolean;
   /** Everything on the tab less every payment. Below zero = a credit. */
@@ -208,6 +226,34 @@ export function useVellonBilling(enabled: boolean, watchPath = false) {
   }, [reload, watchPath, enabled]);
 
   return { data, failed, reload };
+}
+
+/** Cents each of these rides paid towards what the company owes Vellon, by ride id. Rides
+ *  that paid nothing are left out; nobody but the company's staff gets any. null = could not be read. */
+export async function fetchPaybacks(rideIds: string[]): Promise<Record<string, number> | null> {
+  if (rideIds.length === 0) return {};
+  const { data, error } = await supabase.rpc("my_company_paybacks_of", { p_rides: rideIds });
+  if (error) console.error("[fetchPaybacks]", error.message);
+  return error ? null : (data as Record<string, number>);
+}
+
+/** The same for the ride in a detail window. null = not known (yet). It is recorded a moment
+ *  after the ride's own fee, so `feeCents` appearing reads it again. */
+export function useRidePayback(rideId: string | null, feeCents: number | null | undefined): number | null {
+  const [got, setGot] = useState<{ id: string; cents: number | null } | null>(null);
+  useEffect(() => {
+    if (!rideId) return;
+    let live = true;
+    const read = () => fetchPaybacks([rideId]).then((d) => live && setGot({ id: rideId, cents: d ? (d[rideId] ?? 0) : null }));
+    void read();
+    const again = setTimeout(read, 5000);
+    return () => {
+      live = false;
+      clearTimeout(again);
+    };
+  }, [rideId, feeCents]);
+  if (!rideId) return 0;
+  return got?.id === rideId ? got.cents : null;
 }
 
 /** For a dispatcher: that a payment failed, never how much. null = nothing to show. */

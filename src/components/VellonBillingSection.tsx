@@ -5,7 +5,7 @@
 // A month's total is its fees and never changes with a payment; what is still owed is the
 // balance in BillingOweCard.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { supabase } from "../lib/supabase";
 import { fmtDate, fmtMonthYear, fmtNumber } from "../i18n/format";
@@ -13,7 +13,7 @@ import { zonedDayISO } from "../lib/companyZone";
 import { downloadCSV } from "../lib/exports";
 import { paymentLabel } from "../lib/cardLabel";
 import {
-  cents, centsMoney, useVellonBilling, type BillingLine, type BillingMonth, type BillingMonthLines,
+  cents, centsMoney, useVellonBilling, type BillingLine, type BillingMonth, type BillingMonthLines, type PaybackRide,
 } from "../lib/vellonBilling";
 import { pauseWarning, useCompanyCash } from "../lib/cashPause";
 import { billingBtn, billingBtn2, billingLink } from "../lib/billingStyles";
@@ -23,6 +23,46 @@ import BillingCardModal, { BillingTermsDialog } from "./BillingCardModal";
 const FIRST_LINES = 10;
 
 const monthName = (iso: string) => fmtMonthYear(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)));
+
+/** The rides behind a payback row, as rows of the same table. `count` changes when one more pays. */
+function PaybackRides({ month, count, onOpenRide }: { month: string; count: number | null; onOpenRide: (id: string) => void }) {
+  const { t } = useTranslation();
+  const [rides, setRides] = useState<PaybackRide[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("my_company_payback_rides", { p_month: month }).then(({ data, error }) => {
+      if (!live) return;
+      setFailed(!!error);
+      if (!error) setRides(data as PaybackRide[]);
+    });
+    return () => { live = false; };
+  }, [month, count]);
+  if (!rides) {
+    return (
+      <tr className="vb-under"><td /><td colSpan={2}>{failed ? t("common.error") : t("common.loading")}</td></tr>
+    );
+  }
+  const name = (r: PaybackRide) => {
+    const ref = r.ride_ref ?? "";
+    if (r.paid_by === "account") return r.service === "delivery" ? t("billing.lineAccountDelivery", { ref }) : t("billing.lineAccount", { ref });
+    return r.service === "delivery" ? t("billing.lineCardDelivery", { ref }) : t("billing.lineCard", { ref });
+  };
+  return rides.map((r) => (
+    <tr key={r.ride_id} className="vb-under">
+      <td>{fmtDate(r.at, { month: "short", day: "numeric" })}</td>
+      <th scope="row">
+        <button type="button" style={billingLink} onClick={() => onOpenRide(r.ride_id)}>{name(r)}</button>
+        {r.fare != null && (
+          <div className="vb-sub">
+            {t(r.paid_by === "account" ? "billing.paybackFareAccount" : "billing.paybackFare", { fare: centsMoney(r.fare) })}
+          </div>
+        )}
+      </th>
+      <td className="n">{centsMoney(r.amount)}</td>
+    </tr>
+  ));
+}
 
 export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: string) => void }) {
   const { t } = useTranslation();
@@ -35,6 +75,7 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
   const [exporting, setExporting] = useState(false);
   const [adding, setAdding] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
+  const [openPayback, setOpenPayback] = useState<string | null>(null);
   const request = useRef(0);
 
   const shown = picked ?? billing?.this_month ?? null;
@@ -136,7 +177,7 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
   const how = (m: BillingMonth) =>
     m.paid ? t("billing.howPaid")
     : billing.charge?.state === "failed" || billing.failing ? t("billing.howNotPaid")
-    : card && billing.charging ? (m.month === billing.this_month ? t("billing.howCardOn", { date: chargedOn }) : t("billing.howCardSoon"))
+    : card && billing.charging ? (m.month === billing.this_month ? t(billing.payback_on ? "billing.howRidesThenCard" : "billing.howCardOn", { date: chargedOn }) : t("billing.howCardSoon"))
     : m.closed ? t("billing.howInvoiced") : m.month === billing.this_month ? t("billing.howLater") : t("billing.howSoon");
 
   return (
@@ -155,6 +196,8 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
         .vb-t .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .vb-t tfoot td { font-weight: 700; border-bottom: none; }
         .vb-last tbody tr:last-child > * { border-bottom: none; }
+        .vb-t tr.vb-under > * { background: var(--c-surface-alt); }
+        .vb-t tr.vb-under > td:first-child { padding-left: 32px; white-space: nowrap; }
         .vb-sub { margin-top: 2px; font-size: 12px; color: var(--c-text-2); }
       `}</style>
       {header}
@@ -334,7 +377,26 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
               </tr>
             </thead>
             <tbody>
-              {billing.payments.map((p) => (
+              {billing.payments.map((p) => p.kind === "payback" && p.month ? (
+                <Fragment key={p.id}>
+                  <tr>
+                    <td style={{ whiteSpace: "nowrap" }}>{monthName(p.month)}</td>
+                    <th scope="row">
+                      {t("billing.nCardRides", { count: p.rides ?? 0 })}{" "}
+                      <button
+                        type="button"
+                        style={{ ...billingLink, marginLeft: 10 }}
+                        aria-expanded={openPayback === p.month}
+                        onClick={() => setOpenPayback(openPayback === p.month ? null : p.month)}
+                      >
+                        {t(openPayback === p.month ? "billing.hideRides" : "billing.seeRides")}
+                      </button>
+                    </th>
+                    <td className="n">{centsMoney(p.amount)}</td>
+                  </tr>
+                  {openPayback === p.month && <PaybackRides key={p.month} month={p.month} count={p.rides} onOpenRide={onOpenRide} />}
+                </Fragment>
+              ) : (
                 <tr key={p.id}>
                   <td style={{ whiteSpace: "nowrap" }}>{fmtDate(p.at, { dateStyle: "medium" })}</td>
                   <th scope="row">

@@ -1,8 +1,8 @@
 // "You owe now" in Settings -> Vellon billing: the tab's balance and Pay now.
 // Layout: claude.ai/artifact/CGd9t7e79VqR5NytK3YvoU, artboards 5 to 7.
 //
-// Pay now charges the amount on the screen. A ride added since stays on the tab; if the tab
-// went down, nothing is charged and the admin presses again.
+// Pay now never charges more than the amount on the screen. A ride added since stays on the
+// tab; if card rides paid some of it meanwhile, only what is left is charged.
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -56,6 +56,7 @@ export default function BillingOweCard({ billing, cash, notStarted, chargedOn }:
     : !billing.card ? t("billing.oweNoCard")
     : !billing.charging ? t("billing.paused")
     : owed - thisMonth >= 500 ? t("billing.chargedSoon")
+    : billing.payback_on ? t("billing.chargedAfterRides", { percent: billing.payback, date: chargedOn })
     : t("billing.chargedOn", { date: chargedOn });
 
   return (
