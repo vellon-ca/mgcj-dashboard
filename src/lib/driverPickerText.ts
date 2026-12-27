@@ -1,15 +1,16 @@
 // Words for a ranked driver: shared by the DriverPicker list and the booking
 // form's <select>, so both say the same thing about the same driver.
 import type { TFunction } from "i18next";
+import { distanceNumber } from "./companyUnits";
 import { fmtTime } from "../i18n/format";
 import type { Issue, RankedDriver } from "./driverRanking";
 
 export function distanceText(r: RankedDriver, t: TFunction): string | null {
   const d = r.distance;
   if (!d) return null;
-  if (d.kind === "drive") return t("picker.driveTime", { mins: d.mins, km: d.km.toFixed(1) });
-  if (d.kind === "approx") return t("picker.approxKm", { km: d.km.toFixed(1) });
-  return t("picker.nowKm", { km: d.km.toFixed(1) });
+  if (d.kind === "drive") return t("picker.driveTime", { mins: d.mins, dist: distanceNumber(d.km) });
+  if (d.kind === "approx") return t("picker.approxKm", { dist: distanceNumber(d.km) });
+  return t("picker.nowKm", { dist: distanceNumber(d.km) });
 }
 
 export function issueText(i: Issue, r: RankedDriver, t: TFunction): string {

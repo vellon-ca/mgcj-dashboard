@@ -14,7 +14,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  DEFAULT_COUNTRY_ISO,
+  defaultCountryIso,
   NATIONAL_INPUT_MAX_LENGTH,
   allCountryIsos,
   composeE164,
@@ -43,7 +43,7 @@ export function usePhoneField(initial?: string | null): PhoneField {
     formatNationalInput(dialFor(seed.iso) ?? "1", seed.national),
   );
 
-  const dial = dialFor(country) ?? dialFor(DEFAULT_COUNTRY_ISO)!;
+  const dial = dialFor(country) ?? dialFor(defaultCountryIso())!;
 
   const setCountry = useCallback((iso: string) => {
     const next = dialFor(iso);
@@ -86,7 +86,7 @@ export function usePhoneField(initial?: string | null): PhoneField {
   // country and staying put is right.
   const clear = useCallback(() => {
     setNational("");
-    setCountryState(DEFAULT_COUNTRY_ISO);
+    setCountryState(defaultCountryIso());
   }, []);
 
   const e164 = composeE164(dial, national);

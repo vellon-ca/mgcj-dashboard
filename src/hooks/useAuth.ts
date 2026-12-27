@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase";
 import { setCompanyTimeZone } from "../lib/companyZone";
 import { setCompanyCountry } from "../lib/companyCountry";
 import { setCompanyCurrency } from "../lib/companyMoney";
+import { setCompanyUnits } from "../lib/companyUnits";
 import type { Profile } from "../types";
 import type { Session } from "@supabase/supabase-js";
 
@@ -149,12 +150,13 @@ export function useAuth() {
       if (data?.company_id) {
         const { data: company } = await supabase
           .from("companies")
-          .select("name, timezone, currency, country")
+          .select("name, timezone, currency, country, distance_unit")
           .eq("id", data.company_id)
           .maybeSingle();
         setCompanyTimeZone(company?.timezone ?? null);
         setCompanyCurrency(company?.currency ?? null);
         setCompanyCountry(company?.country ?? null);
+        setCompanyUnits(company?.distance_unit, company?.country);
         setCompanyName(company?.name ?? null);
       }
 
@@ -183,6 +185,7 @@ export function useAuth() {
     setCompanyTimeZone(null);
     setCompanyCurrency(null);
     setCompanyCountry(null);
+    setCompanyUnits(null, null);
   }
 
   return { session, profile, companyName, loading, signOut };

@@ -37,6 +37,7 @@ import { canOfferRefund, isDirectCharge, paidByCard, settlementFigures, settleme
 import RefundRideModal from "../components/RefundRideModal";
 import Icon from "../components/Icon";
 import { currencySymbol } from "../lib/companyMoney";
+import { rateFromKm } from "../lib/companyUnits";
 
 // Module-scope wrappers, because half this file's label lookups live in
 // non-component helpers (the CSV builders, the print-HTML builders, the
@@ -498,8 +499,8 @@ function formatEventDetails(type: string, details: any): string {
           : null,
         details.rate_per_km_from != null && details.rate_per_km_to != null
           ? i18next.t("activity.rateChange", {
-              from: Number(details.rate_per_km_from).toFixed(2),
-              to: Number(details.rate_per_km_to).toFixed(2),
+              from: rateFromKm(Number(details.rate_per_km_from)).toFixed(2),
+              to: rateFromKm(Number(details.rate_per_km_to)).toFixed(2),
             })
           : null,
       ].filter(Boolean).join(" · ");

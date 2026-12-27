@@ -9,12 +9,12 @@ import { formatDriverNumber, formatRideRef, normalizeRideRef } from "../lib/numb
 import {
   buildTrail,
   formatDuration,
-  formatKm,
   positionAt,
   type ShiftSpan,
   type Trail,
   type TrailFix,
 } from "../lib/trail";
+import { formatDistance } from "../lib/companyUnits";
 import type { Ride, Driver, Profile, DriverInvite } from "../types";
 import AnalyticsPage from "./AnalyticsPage";
 import ReportsPage from "./ReportsPage";
@@ -1817,7 +1817,12 @@ export default function DashboardPage({
   // other on the view we are selling as the record.
   const trailDriverRef = useRef<any | null>(null);
 
+  // Where the map was when the trail opened, since drawing one moves it.
+  const viewBeforeTrailRef = useRef<{ center: any; zoom: number | undefined } | null>(null);
+
   function openTrail(driver: any) {
+    const map = googleMapRef.current;
+    if (map) viewBeforeTrailRef.current = { center: map.getCenter(), zoom: map.getZoom() };
     trailDriverRef.current = driver;
     hideLiveMarkers();
     setTrailDriver(driver);
@@ -1833,6 +1838,9 @@ export default function DashboardPage({
     setTrail(null);
     setScrubT(null);
     setTrailError(null);
+    const before = viewBeforeTrailRef.current;
+    viewBeforeTrailRef.current = null;
+    if (before) googleMapRef.current?.setOptions(before);
     // Redraw what was suppressed. The markers were removed from the map, not
     // just hidden, because fetchRides() recreates ride markers wholesale on
     // every refresh anyway — hiding once would have let the 15s poll quietly
@@ -2015,6 +2023,12 @@ export default function DashboardPage({
   const [cancelPendingId, setCancelPendingId] = useState<string | null>(null);
   const [selectedRide, setSelectedRide] = useState<string | null>(null);
   const [selectedDriver, setSelectedDriver] = useState<any | null>(null);
+  // A trail belongs to the driver it was opened from. Every way out of that
+  // driver (the nav, Back, the browser's back button, another driver) changes
+  // or clears selectedDriver, so this closes the trail for all of them.
+  useEffect(() => {
+    if (trailDriver && selectedDriver?.id !== trailDriver.id) closeTrail();
+  }, [selectedDriver?.id, trailDriver?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Which phone number was just copied from the live-ride card (for feedback).
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [detailOverlayActive, setDetailOverlayActive] = useState(false);
@@ -7000,7 +7014,7 @@ export default function DashboardPage({
                     <>
                       <div className="db-trail-stats">
                         <div>
-                          <span>{formatKm(trail.distanceM)}</span>
+                          <span>{formatDistance(trail.distanceM)}</span>
                           {t("trail.driven")}
                         </div>
                         <div>
