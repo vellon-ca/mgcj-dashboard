@@ -2058,7 +2058,7 @@
     "addHint": "Nothing is charged today. Vellon will email you before the first charge.",
     "agreeTitle": "What you agree to",
     "agreeOwed": "Booking fees your drivers collect in cash belong to Vellon. Your company owes them to Vellon, with Vellon’s % and the tax.",
-    "agreePayback": "Up to {{payback}}% of a card fare, never the tip, can go towards what you owe.",
+    "agreePayback": "Up to {{payback}}% of the fare of a ride or delivery paid by card, business accounts included, never the tip, can go towards what you owe.",
     "agreeCharge": "This card is charged for the rest: when it reaches {{limit}}, and at the end of each month.",
     "agreeFailed": "You need a working card here to take cash rides. If a payment still fails after 7 days, new cash rides pause until it is paid, including rides you book by phone. Card rides in the app keep working.",
     "agree": "I agree to this for my company.",
@@ -2135,7 +2135,7 @@
     "cashMayPauseCard": "Vellon needs a card on file for its fees. If there is none by then, you cannot book new cash rides, by phone either. Please tell your admin.",
     "terms": {
       "owed": "When a passenger pays in cash, or a ride is billed to a business account, your company collects the whole amount. The booking fee in it belongs to Vellon. Your company owes Vellon that booking fee, Vellon’s percentage of the fare, and the tax on both.",
-      "payback": "When your company owes Vellon money, Vellon can take up to {{payback}}% of the fare of each card ride towards it. Tips are never used. The fare the passenger pays does not change.",
+      "payback": "When your company owes Vellon money, Vellon can take up to {{payback}}% of the fare of each ride or delivery paid by card towards it. This includes business account rides and deliveries charged to the business’s card. Tips are never used. The fare the passenger pays does not change.",
       "charge": "Vellon charges the card on file for the rest when the amount owed reaches {{limit}}, and at the end of each month. An amount under {{cur}}5 at the end of a month moves to the next month.",
       "limitChange": "Vellon can change the {{limit}} limit for your company and will tell you when it does.",
       "failed": "If a payment fails, Vellon tells you and tries again over 7 days. If it still has not been paid, your company cannot take new cash rides until it is, in the app or booked by phone. Card rides and business account rides keep working, and rides already booked go ahead.",
