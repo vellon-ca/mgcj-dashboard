@@ -50,6 +50,9 @@ import RefundRideModal from "../components/RefundRideModal";
 import AppLinkModal from "../components/AppLinkModal";
 import DriverPicker from "../components/DriverPicker";
 import DeliveryDetails from "../components/DeliveryDetails";
+import BillingCardModal from "../components/BillingCardModal";
+import { billingBtn } from "../lib/billingStyles";
+import { useVellonBilling } from "../lib/vellonBilling";
 import Icon from "../components/Icon";
 import { driverOptionLabel } from "../lib/driverPickerText";
 import { rankDrivers, type RankedDriver } from "../lib/driverRanking";
@@ -1623,6 +1626,11 @@ export default function DashboardPage({
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const isAdmin = profile.role === "admin";
+  // Admins only, and only once the tab is switched on (starts_on). A failed read
+  // leaves `billing` null, so the reminder never appears by mistake.
+  const { data: billing } = useVellonBilling(isAdmin);
+  const [addingBillingCard, setAddingBillingCard] = useState(false);
+  const billingReminder = !!billing && !billing.card && !!billing.starts_on && !billing.demo;
 
   // Each falls back to the raw column value, as the maps they replaced did: an
   // unknown code means a schema change this build predates, and showing `foo`
@@ -6165,7 +6173,7 @@ export default function DashboardPage({
             style={{ display: showSettings ? "flex" : "none" }}
           >
             {profile.company_id && (
-              <SettingsPage companyId={profile.company_id} adminId={profile.id} isAdmin={isAdmin} drivers={drivers} />
+              <SettingsPage companyId={profile.company_id} adminId={profile.id} isAdmin={isAdmin} drivers={drivers} onOpenRide={openRideById} />
             )}
           </div>
 
@@ -6329,6 +6337,18 @@ export default function DashboardPage({
                     </div>
                   </div>
                   <div className="db-panel-scroll">
+                    {billingReminder && (
+                      <div style={{ background: "var(--c-surface-alt)", border: "1px solid var(--c-border-strong)", borderRadius: 10, padding: 14, marginBottom: 10 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--c-amber)", flexShrink: 0 }} />
+                          {t("billing.addTitle")}
+                        </div>
+                        <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--c-text-2)", margin: "4px 0 10px" }}>{t("billing.needCard")}</div>
+                        <button type="button" style={{ ...billingBtn, minHeight: 34, padding: "0 14px" }} onClick={() => setAddingBillingCard(true)}>
+                          {t("billing.addCard")}
+                        </button>
+                      </div>
+                    )}
                     {refLookup && (
                       <>
                         <div className="db-section-divider" style={{ marginTop: 0, borderTop: "none", paddingTop: 4 }}>
@@ -7765,6 +7785,10 @@ export default function DashboardPage({
           companyName={companyName}
           onClose={() => setShowAppLink(false)}
         />
+      )}
+
+      {addingBillingCard && billing && (
+        <BillingCardModal billing={billing} onClose={() => setAddingBillingCard(false)} />
       )}
 
       {refundTarget && (
