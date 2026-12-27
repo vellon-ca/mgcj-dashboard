@@ -139,7 +139,7 @@ export async function payVellon(amount: number): Promise<PayAnswer | null> {
 }
 
 /** "Feb 4", for a plain date that is already the company's own day. */
-const dayOf = (iso: string) => fmtDate(`${iso}T12:00:00Z`, { month: "short", day: "numeric", timeZone: "UTC" });
+export const dayOf = (iso: string) => fmtDate(`${iso}T12:00:00Z`, { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** The failure in words: `body` for the ride board, `hint` for the billing page. */
 export function failingText(t: TFunction, b: VellonBilling, f: BillingFailing): { title: string; body: string; hint: string; final: boolean } {
@@ -163,13 +163,13 @@ export function failingText(t: TFunction, b: VellonBilling, f: BillingFailing): 
 
 /** A dispatch screen stays open and in front all day, so waiting for the tab to come back
  *  to the front would never show a decline. */
-const REFRESH_MS = 10 * 60_000;
+export const REFRESH_MS = 10 * 60_000;
 
-const SAVED = "vellon-billing-saved";
+export const BILLING_SAVED = "vellon-billing-saved";
 /** Tells every open panel (the board reminder, Settings) to read again: a card was
  *  saved, or a payment made. */
 export function billingCardSaved() {
-  window.dispatchEvent(new Event(SAVED));
+  window.dispatchEvent(new Event(BILLING_SAVED));
 }
 
 /** Read on mount, every ten minutes, when the tab comes back to the front, and after a
@@ -196,13 +196,13 @@ export function useVellonBilling(enabled: boolean, watchPath = false) {
     };
     const onSaved = () => void reload();
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener(SAVED, onSaved);
+    window.addEventListener(BILLING_SAVED, onSaved);
     const stop = watchPath ? subscribePath(onSaved) : undefined;
     const timer = enabled ? setInterval(onSaved, REFRESH_MS) : undefined;
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener(SAVED, onSaved);
+      window.removeEventListener(BILLING_SAVED, onSaved);
       stop?.();
     };
   }, [reload, watchPath, enabled]);

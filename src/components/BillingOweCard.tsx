@@ -8,10 +8,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fmtDate } from "../i18n/format";
 import { billingCardSaved, centsMoney, centsRound, failingText, payVellon, type VellonBilling } from "../lib/vellonBilling";
+import { pauseWarning, type CompanyCash } from "../lib/cashPause";
 import { billingBtn } from "../lib/billingStyles";
 
-export default function BillingOweCard({ billing, notStarted, chargedOn }: {
+export default function BillingOweCard({ billing, cash, notStarted, chargedOn }: {
   billing: VellonBilling;
+  cash: CompanyCash | null;
   /** Shown instead of everything else while the tab has not started. */
   notStarted: string | null;
   chargedOn: string;
@@ -41,10 +43,13 @@ export default function BillingOweCard({ billing, notStarted, chargedOn }: {
     else if (!data?.state) setSaid({ text: t("common.error"), bad: true });
   }
 
+  const paused = !!cash?.paused && cash.why === "unpaid" && !!failing;
+
   const hint =
     notStarted ? notStarted
     : charge?.state === "open" ? t("billing.checking")
-    : fail ? fail.hint
+    : paused ? `${t("billing.cashPausedHint")} ${t(dead ? "billing.cashBackCard" : "billing.cashBackPay")}`
+    : fail ? `${fail.hint} ${cash?.why === "unpaid" ? pauseWarning(t, cash) : ""}`.trim()
     : charge?.state === "failed" ? (dead ? t("billing.oweFinished") : t("billing.declinedBody"))
     : owed < 0 ? t("billing.credit")
     : owed === 0 ? t("billing.nothingOwed")
@@ -57,10 +62,12 @@ export default function BillingOweCard({ billing, notStarted, chargedOn }: {
     <div className="vb-card">
       <div className="vb-label">{t("billing.oweNow")}</div>
       <div className="vb-big">{centsMoney(owed)}</div>
-      {!notStarted && (failing || charge?.state === "failed") && failing?.card !== "new" && (
+      {!notStarted && (failing || charge?.state === "failed") && (paused || failing?.card !== "new") && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600 }}>
           <span aria-hidden="true" style={{ flex: "none", width: 8, height: 8, borderRadius: "50%", background: "var(--c-red)" }} />
-          {declinedAt
+          {paused
+            ? t("billing.cashNotPaidSince", { date: fmtDate(failing!.since, { month: "short", day: "numeric" }) })
+            : declinedAt
             ? t("billing.declinedOn", { date: fmtDate(declinedAt, { month: "short", day: "numeric" }) })
             : t("billing.declined")}
         </div>
