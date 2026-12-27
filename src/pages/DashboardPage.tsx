@@ -68,6 +68,7 @@ import {
 } from "../lib/courier";
 import { useTheme } from "../theme/ThemeContext";
 import { mapStyle } from "../theme/tokens";
+import { attachAddressSearch } from "../lib/addressSearch";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM, type CompanyFrame } from "../lib/serviceAreaFraming";
 import PhoneInput, { usePhoneField } from "../components/PhoneInput";
 import { formatPhoneDisplay } from "../lib/phone";
@@ -3569,6 +3570,14 @@ export default function DashboardPage({
     }
   }
 
+  /** Where address search looks first. The board has usually resolved this
+   *  already; asked for again if that failed or is still loading. */
+  function searchFrame(): Promise<CompanyFrame | null> {
+    if (companyFrameRef.current) return Promise.resolve(companyFrameRef.current);
+    if (!profile.company_id) return Promise.resolve(null);
+    return fetchCompanyFrame(profile.company_id, { prefer: "locality" });
+  }
+
   useEffect(() => {
     if (!bookingOpen) return;
     const tryInit = () => {
@@ -3576,46 +3585,26 @@ export default function DashboardPage({
         setTimeout(tryInit, 150);
         return;
       }
-      const valleyBounds = new google.maps.LatLngBounds(
-        new google.maps.LatLng(44.7, -65.2),
-        new google.maps.LatLng(45.4, -63.8),
-      );
-      const opts = {
-        bounds: valleyBounds,
-        componentRestrictions: { country: "ca" },
-        fields: ["formatted_address", "geometry"],
-      };
+      const frame = searchFrame();
       if (pickupInputRef.current && !pickupAutocompleteRef.current) {
-        pickupAutocompleteRef.current = new google.maps.places.Autocomplete(
+        pickupAutocompleteRef.current = attachAddressSearch(
           pickupInputRef.current,
-          opts,
+          frame,
+          (address, coords) => {
+            setBookPickup(address);
+            setBookPickupCoords(coords);
+          },
         );
-        pickupAutocompleteRef.current.addListener("place_changed", () => {
-          const place = pickupAutocompleteRef.current.getPlace();
-          if (place?.geometry?.location) {
-            setBookPickup(place.formatted_address ?? "");
-            setBookPickupCoords({
-              lat: place.geometry.location.lat(),
-              lng: place.geometry.location.lng(),
-            });
-          }
-        });
       }
       if (dropoffInputRef.current && !dropoffAutocompleteRef.current) {
-        dropoffAutocompleteRef.current = new google.maps.places.Autocomplete(
+        dropoffAutocompleteRef.current = attachAddressSearch(
           dropoffInputRef.current,
-          opts,
+          frame,
+          (address, coords) => {
+            setBookDropoff(address);
+            setBookDropoffCoords(coords);
+          },
         );
-        dropoffAutocompleteRef.current.addListener("place_changed", () => {
-          const place = dropoffAutocompleteRef.current.getPlace();
-          if (place?.geometry?.location) {
-            setBookDropoff(place.formatted_address ?? "");
-            setBookDropoffCoords({
-              lat: place.geometry.location.lat(),
-              lng: place.geometry.location.lng(),
-            });
-          }
-        });
       }
     };
     setTimeout(tryInit, 100);
@@ -3632,49 +3621,26 @@ export default function DashboardPage({
         setTimeout(tryInit, 150);
         return;
       }
-      const valleyBounds = new google.maps.LatLngBounds(
-        new google.maps.LatLng(44.7, -65.2),
-        new google.maps.LatLng(45.4, -63.8),
-      );
-      const opts = {
-        bounds: valleyBounds,
-        componentRestrictions: { country: "ca" },
-        fields: ["formatted_address", "geometry"],
-      };
+      const frame = searchFrame();
       if (editPickupInputRef.current && !editPickupAutocompleteRef.current) {
-        editPickupAutocompleteRef.current = new google.maps.places.Autocomplete(
+        editPickupAutocompleteRef.current = attachAddressSearch(
           editPickupInputRef.current,
-          opts,
-        );
-        editPickupAutocompleteRef.current.addListener("place_changed", () => {
-          const place = editPickupAutocompleteRef.current.getPlace();
-          if (place?.geometry?.location) {
-            setEditPickup(place.formatted_address ?? "");
-            setEditPickupCoords({
-              lat: place.geometry.location.lat(),
-              lng: place.geometry.location.lng(),
-            });
+          frame,
+          (address, coords) => {
+            setEditPickup(address);
+            setEditPickupCoords(coords);
             setEditAddressChanged(true);
-          }
-        });
+          },
+        );
       }
       if (editDropoffInputRef.current && !editDropoffAutocompleteRef.current) {
-        editDropoffAutocompleteRef.current = new google.maps.places.Autocomplete(
+        editDropoffAutocompleteRef.current = attachAddressSearch(
           editDropoffInputRef.current,
-          opts,
-        );
-        editDropoffAutocompleteRef.current.addListener(
-          "place_changed",
-          () => {
-            const place = editDropoffAutocompleteRef.current.getPlace();
-            if (place?.geometry?.location) {
-              setEditDropoff(place.formatted_address ?? "");
-              setEditDropoffCoords({
-                lat: place.geometry.location.lat(),
-                lng: place.geometry.location.lng(),
-              });
-              setEditAddressChanged(true);
-            }
+          frame,
+          (address, coords) => {
+            setEditDropoff(address);
+            setEditDropoffCoords(coords);
+            setEditAddressChanged(true);
           },
         );
       }

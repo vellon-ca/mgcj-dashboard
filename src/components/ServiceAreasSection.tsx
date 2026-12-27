@@ -38,6 +38,7 @@ import { supabase } from "../lib/supabase";
 import { loadGoogleMaps } from "../lib/googleMaps";
 import { useTheme } from "../theme/ThemeContext";
 import { mapStyle } from "../theme/tokens";
+import { homeCountry, searchCountries } from "../lib/companyCountry";
 import { fetchCompanyFrame, applyFrame, NEUTRAL_CENTER, NEUTRAL_ZOOM } from "../lib/serviceAreaFraming";
 import { Trans, useTranslation } from "react-i18next";
 import { currencySymbol } from "../lib/companyMoney";
@@ -321,6 +322,7 @@ export default function ServiceAreasSection({ companyId, layout = "fill" }: Prop
         if (cityInputRef.current) {
           const cityAc = new google.maps.places.Autocomplete(cityInputRef.current, {
             types: ["(cities)"],
+            componentRestrictions: { country: homeCountry() },
             fields: ["geometry", "formatted_address", "name"],
           });
           cityAc.addListener("place_changed", async () => {
@@ -356,6 +358,7 @@ export default function ServiceAreasSection({ companyId, layout = "fill" }: Prop
         // recentres and drops a default 2 km circle the owner can then drag.
         if (searchInputRef.current) {
           const ac = new google.maps.places.Autocomplete(searchInputRef.current, {
+            componentRestrictions: { country: searchCountries() },
             fields: ["geometry", "name"],
           });
           ac.bindTo("bounds", mapRef.current);
