@@ -45,7 +45,7 @@ import {
   rideStatusLabel as sharedRideStatusLabel,
   SETTLEMENT_ROUTE_KEYS,
 } from "../lib/labels";
-import { canOfferRefund, paidByCard, settlementFigures, settlementRouteOf } from "../lib/rideSettlement";
+import { canOfferRefund, isDirectCharge, paidByCard, settlementFigures, settlementRouteOf } from "../lib/rideSettlement";
 import RefundRideModal from "../components/RefundRideModal";
 import AppLinkModal from "../components/AppLinkModal";
 import DriverPicker from "../components/DriverPicker";
@@ -53,7 +53,7 @@ import DeliveryDetails from "../components/DeliveryDetails";
 import BillingCardModal from "../components/BillingCardModal";
 import { billingBtn } from "../lib/billingStyles";
 import { CASH_PAUSED_CODE, cashNotice, pauseWarning, useCompanyCash, type BoardNotice } from "../lib/cashPause";
-import { failingText, useFeeNotice, useVellonBilling } from "../lib/vellonBilling";
+import { failingText, useFeeNotice, useVellonBilling, useRidePayback } from "../lib/vellonBilling";
 import Icon from "../components/Icon";
 import { driverOptionLabel } from "../lib/driverPickerText";
 import { rankDrivers, type RankedDriver } from "../lib/driverRanking";
@@ -2134,6 +2134,11 @@ export default function DashboardPage({
   const dropoffAutocompleteRef = useRef<any>(null);
   const [assigningRide, setAssigningRide] = useState<string | null>(null);
   const [rideDetail, setRideDetail] = useState<Ride | null>(null);
+  // What the open ride paid towards what the company owes Vellon.
+  const ridePayback = useRidePayback(
+    rideDetail && isDirectCharge(rideDetail) ? rideDetail.id : null,
+    rideDetail?.application_fee_cents,
+  );
   // The ride an admin is refunding (company-refund). Its own state, so the
   // refund modal sits over the ride detail and survives it re-syncing.
   const [refundTarget, setRefundTarget] = useState<Ride | null>(null);
@@ -2420,6 +2425,11 @@ export default function DashboardPage({
     showAi,
     showAccounts,
   ]);
+
+  function openBilling() {
+    navigate("/settings/vellon-billing", "push");
+    navigateTo("settings");
+  }
 
   // Browser back/forward: apply whatever view the path now points at.
   useEffect(() => {
@@ -6171,7 +6181,7 @@ export default function DashboardPage({
             className="db-overlay"
             style={{ display: showAnalytics ? "flex" : "none" }}
           >
-            <AnalyticsPage companyName={companyName} companyId={profile.company_id!} dispatcherId={profile.id} isAdmin={isAdmin} />
+            <AnalyticsPage companyName={companyName} companyId={profile.company_id!} dispatcherId={profile.id} isAdmin={isAdmin} onOpenBilling={openBilling} />
           </div>
           <div
             className="db-overlay"
@@ -6381,7 +6391,7 @@ export default function DashboardPage({
                           <button type="button" style={{ ...billingBtn, minHeight: 34, padding: "0 14px", marginTop: 10 }}
                             onClick={() => {
                               if (boardNotice.action === "card" && billing) return setAddingBillingCard(true);
-                              navigate("/settings/vellon-billing", "push"); navigateTo("settings");
+                              openBilling();
                             }}>
                             {t(boardNotice.action === "card" ? "billing.addCard" : "billing.failButton")}
                           </button>
@@ -8312,10 +8322,18 @@ export default function DashboardPage({
                               ? `${currencySymbol()}${settlementFigures(rideDetail).cardFee!.toFixed(2)}`
                               : t("rideDetail.pending"),
                           ],
+                          ...(settlementFigures(rideDetail, ridePayback).payback > 0
+                            ? ([
+                                [
+                                  t("rideDetail.payback"),
+                                  `${currencySymbol()}${settlementFigures(rideDetail, ridePayback).payback.toFixed(2)}`,
+                                ],
+                              ] as [string, string][])
+                            : []),
                           [
                             t("rideDetail.netSettled"),
-                            settlementFigures(rideDetail).net != null
-                              ? `${currencySymbol()}${settlementFigures(rideDetail).net!.toFixed(2)}`
+                            settlementFigures(rideDetail, ridePayback).net != null
+                              ? `${currencySymbol()}${settlementFigures(rideDetail, ridePayback).net!.toFixed(2)}`
                               : "—",
                           ],
                           [settlementLabel, settlementRouteLabel(settlementRouteOf(rideDetail))],
