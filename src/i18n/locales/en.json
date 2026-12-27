@@ -2137,7 +2137,7 @@
       "owed": "When a passenger pays in cash, or a ride is billed to a business account, your company collects the whole amount. The booking fee in it belongs to Vellon. Your company owes Vellon that booking fee, Vellon’s percentage of the fare, and the tax on both.",
       "payback": "When your company owes Vellon money, Vellon can take up to {{payback}}% of the fare of each ride or delivery paid by card towards it. This includes business account rides and deliveries charged to the business’s card. Tips are never used. The fare the passenger pays does not change.",
       "charge": "Vellon charges the card on file for the rest when the amount owed reaches {{limit}}, and at the end of each month. An amount under {{cur}}5 at the end of a month moves to the next month.",
-      "limitChange": "Vellon can change the {{limit}} limit for your company and will tell you when it does.",
+      "limitChange": "Vellon can change the {{limit}} limit and the {{payback}}% for your company and will tell you when it does.",
       "failed": "If a payment fails, Vellon tells you and tries again over 7 days. If it still has not been paid, your company cannot take new cash rides until it is, in the app or booked by phone. Card rides and business account rides keep working, and rides already booked go ahead.",
       "replace": "Cash rides, including those you book by phone, need a working card on file. You can replace the card at any time.",
       "mistake": "Every amount is listed under Settings, Vellon billing. If one is wrong, write to support@vellon.ca. Vellon corrects it with a new line that shows the reason."
