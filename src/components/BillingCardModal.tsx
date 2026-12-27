@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { loadStripe, type Stripe, type StripeElements } from "@stripe/stripe-js";
 import { invokeFunction } from "../lib/invokeFunction";
-import { billingCardSaved, centsRound, type VellonBilling } from "../lib/vellonBilling";
+import { billingCardSaved, centsMoney, centsRound, payVellon, type VellonBilling } from "../lib/vellonBilling";
 import { useTheme } from "../theme/ThemeContext";
 import { useLocale } from "../i18n/LocaleContext";
 import { billingBtn, billingBtn2, billingLink } from "../lib/billingStyles";
@@ -93,6 +93,9 @@ export default function BillingCardModal({ billing, onClose }: { billing: Vellon
   const [error, setError] = useState<string | null>(null);
 
   const v = { limit: centsRound(billing.limit), payback: Number(billing.payback) };
+  // After a decline the new card pays at once, while the admin is here to answer their bank.
+  // The amount is the one on the button. If this window closes first, the hourly job does it.
+  const [pays] = useState(() => (billing.failing && billing.charging && billing.owed >= 50 ? billing.owed : null));
 
   useEffect(() => {
     // The ref also stops StrictMode's second run from opening a second form.
@@ -149,11 +152,14 @@ export default function BillingCardModal({ billing, onClose }: { billing: Vellon
       action: "record",
       setup_intent_id: confirmed.current,
     });
-    setBusy(false);
     if (!data?.ok) {
+      setBusy(false);
       setError(t("billing.errNotSaved"));
       return;
     }
+    // Paid, declined or unclear, the page behind shows it: it reads the charge itself.
+    if (pays) await payVellon(pays);
+    setBusy(false);
     billingCardSaved();
     onClose();
   }
@@ -161,10 +167,10 @@ export default function BillingCardModal({ billing, onClose }: { billing: Vellon
   const canSave = agreed && ready && !busy;
   return (
     <div style={overlay}>
-      <div style={box} role="dialog" aria-modal="true" aria-label={t("billing.addTitle")}>
+      <div style={box} role="dialog" aria-modal="true" aria-label={pays ? t("billing.replaceTitle") : t("billing.addTitle")}>
         <div>
-          <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>{t("billing.addTitle")}</div>
-          <div style={{ fontSize: 13, color: "var(--c-text-2)" }}>{t("billing.addHint")}</div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>{pays ? t("billing.replaceTitle") : t("billing.addTitle")}</div>
+          <div style={{ fontSize: 13, color: "var(--c-text-2)" }}>{pays ? t("billing.replaceHint", { amount: centsMoney(pays) }) : t("billing.addHint")}</div>
         </div>
         <div ref={fields} style={{ minHeight: ready || error ? 0 : 180 }} />
         {!ready && !error && <div style={{ fontSize: 13, color: "var(--c-text-2)" }}>{t("common.loading")}</div>}
@@ -197,7 +203,7 @@ export default function BillingCardModal({ billing, onClose }: { billing: Vellon
             onClick={save}
             style={canSave || busy ? billingBtn : { ...billingBtn, background: "var(--c-surface-alt)", color: "var(--c-text-2)" }}
           >
-            {busy ? t("common.saving") : t("billing.saveCard")}
+            {busy ? t("common.saving") : pays ? t("billing.savePay", { amount: centsMoney(pays) }) : t("billing.saveCard")}
           </button>
         </div>
       </div>

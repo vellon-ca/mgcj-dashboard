@@ -1,26 +1,14 @@
 // "You owe now" in Settings -> Vellon billing: the tab's balance and Pay now.
 // Layout: claude.ai/artifact/CGd9t7e79VqR5NytK3YvoU, artboards 5 to 7.
 //
-// Pay now sends the amount on the screen. mgcj-app's company-billing charges exactly that
-// or nothing: if the tab has moved it answers with the new amount, and the admin presses
-// again. So nobody pays an amount they did not see.
+// Pay now charges the amount on the screen. A ride added since stays on the tab; if the tab
+// went down, nothing is charged and the admin presses again.
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { loadStripe } from "@stripe/stripe-js";
 import { fmtDate } from "../i18n/format";
-import { invokeFunction } from "../lib/invokeFunction";
-import { billingCardSaved, centsMoney, centsRound, type VellonBilling } from "../lib/vellonBilling";
+import { billingCardSaved, centsMoney, centsRound, failingText, payVellon, type VellonBilling } from "../lib/vellonBilling";
 import { billingBtn } from "../lib/billingStyles";
-
-type Answer = {
-  state: "paid" | "declined" | "action" | "checking" | "cancelled" | "refused";
-  amount?: number;
-  reason?: string;
-  intent?: string;
-  client_secret?: string;
-  publishable_key?: string;
-};
 
 export default function BillingOweCard({ billing, notStarted, chargedOn }: {
   billing: VellonBilling;
@@ -31,22 +19,18 @@ export default function BillingOweCard({ billing, notStarted, chargedOn }: {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; bad: boolean } | null>(null);
-  const { charge, owed } = billing;
+  const { charge, owed, failing } = billing;
+  const fail = failing ? failingText(t, billing, failing) : null;
+  const dead = billing.card_mode === "finished" || billing.card_mode === "worn";
+  const declinedAt = failing?.declined_at ?? charge?.tried_at ?? null;
   const thisMonth = billing.months.find((m) => m.month === billing.this_month)?.total ?? 0;
-  const canPay = !!billing.card && billing.charging && !billing.demo && owed >= 50 && charge?.state !== "open";
+  const canPay = !!billing.card && billing.charging && !billing.demo && owed >= 50 && charge?.state !== "open" && !dead;
 
   async function pay() {
     if (busy) return;
     setBusy(true);
     setSaid(null);
-    let { data } = await invokeFunction<Answer>("company-billing", { action: "pay_now", amount: owed });
-    if (data?.state === "action" && data.client_secret && data.publishable_key) {
-      const { intent, client_secret } = data;
-      const stripe = await loadStripe(data.publishable_key).catch(() => null);
-      // Whatever happened in the bank's window, Stripe's own answer is what counts.
-      await stripe?.handleNextAction({ clientSecret: client_secret }).catch(() => null);
-      ({ data } = await invokeFunction<Answer>("company-billing", { action: "pay_now_finish", intent }));
-    }
+    const data = await payVellon(owed);
     setBusy(false);
     billingCardSaved();
     if (data?.state === "paid") setSaid({ text: t("billing.paidNow", { amount: centsMoney(data.amount ?? owed) }), bad: false });
@@ -60,7 +44,8 @@ export default function BillingOweCard({ billing, notStarted, chargedOn }: {
   const hint =
     notStarted ? notStarted
     : charge?.state === "open" ? t("billing.checking")
-    : charge?.state === "failed" ? t("billing.declinedBody")
+    : fail ? fail.hint
+    : charge?.state === "failed" ? (dead ? t("billing.oweFinished") : t("billing.declinedBody"))
     : owed < 0 ? t("billing.credit")
     : owed === 0 ? t("billing.nothingOwed")
     : !billing.card ? t("billing.oweNoCard")
@@ -72,11 +57,11 @@ export default function BillingOweCard({ billing, notStarted, chargedOn }: {
     <div className="vb-card">
       <div className="vb-label">{t("billing.oweNow")}</div>
       <div className="vb-big">{centsMoney(owed)}</div>
-      {!notStarted && charge?.state === "failed" && (
+      {!notStarted && (failing || charge?.state === "failed") && failing?.card !== "new" && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, fontWeight: 600 }}>
           <span aria-hidden="true" style={{ flex: "none", width: 8, height: 8, borderRadius: "50%", background: "var(--c-red)" }} />
-          {charge.tried_at
-            ? t("billing.declinedOn", { date: fmtDate(charge.tried_at, { month: "short", day: "numeric" }) })
+          {declinedAt
+            ? t("billing.declinedOn", { date: fmtDate(declinedAt, { month: "short", day: "numeric" }) })
             : t("billing.declined")}
         </div>
       )}
