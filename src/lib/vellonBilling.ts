@@ -18,6 +18,18 @@ export interface BillingMonth {
   corrections: number;
   /** Its invoice was sent, so nothing in it can change. */
   closed: boolean;
+  /** Payments cover the oldest month first. */
+  paid: boolean;
+}
+
+export interface BillingPayment {
+  id: string;
+  /** charge_returned: money that went back to the company, so a negative amount. */
+  kind: "card_charge" | "payment_received" | "charge_returned";
+  at: string;
+  amount: number;
+  brand: string | null;
+  last4: string | null;
 }
 
 export interface VellonBilling {
@@ -27,6 +39,13 @@ export interface VellonBilling {
   demo: boolean;
   limit: number;
   payback: number;
+  /** false = Vellon has paused charging this company. */
+  charging: boolean;
+  /** Everything on the tab less every payment. Below zero = a credit. */
+  owed: number;
+  /** An unfinished charge: being checked (open), or declined (failed). */
+  charge: { state: "open" | "failed"; amount: number; tried_at: string | null } | null;
+  payments: BillingPayment[];
   card: { brand: string | null; last4: string | null; exp_month: number | null; exp_year: number | null } | null;
   terms: { at: string; name: string | null; version: string; limit: number; payback: number } | null;
   months: BillingMonth[];
@@ -74,7 +93,8 @@ export function centsRound(n: number): string {
 }
 
 const SAVED = "vellon-billing-saved";
-/** Tells every open panel (the board reminder, Settings) to read again. */
+/** Tells every open panel (the board reminder, Settings) to read again: a card was
+ *  saved, or a payment made. */
 export function billingCardSaved() {
   window.dispatchEvent(new Event(SAVED));
 }

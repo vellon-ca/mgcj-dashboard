@@ -2,9 +2,8 @@
 // business account rides, line by line, and the card it will be paid with.
 // Layout approved 2026-12-26: claude.ai/artifact/CGd9t7e79VqR5NytK3YvoU
 //
-// It shows each MONTH's total and no single "you owe": whether an invoice was paid is
-// known only to vellon-ops, so one balance could ask for money already paid. That
-// arrives with stage 4, when payments become lines on the tab.
+// A month's total is its fees and never changes with a payment; what is still owed is the
+// balance in BillingOweCard.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +16,7 @@ import {
   cents, centsMoney, useVellonBilling, type BillingLine, type BillingMonth, type BillingMonthLines,
 } from "../lib/vellonBilling";
 import { billingBtn, billingBtn2, billingLink } from "../lib/billingStyles";
+import BillingOweCard from "./BillingOweCard";
 import BillingCardModal, { BillingTermsDialog } from "./BillingCardModal";
 
 const FIRST_LINES = 10;
@@ -24,7 +24,7 @@ const FIRST_LINES = 10;
 const monthName = (iso: string) => fmtMonthYear(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)));
 
 export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: string) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { data: billing, failed, reload } = useVellonBilling(true, true);
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
@@ -96,16 +96,6 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
     );
   }
 
-  const counts = (m: BillingMonth) =>
-    new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(
-      [
-        m.cash && t("billing.nCash", { count: m.cash }),
-        m.account && t("billing.nAccount", { count: m.account }),
-        m.credits && t("billing.nCredits", { count: m.credits }),
-        m.corrections && t("billing.nCorrections", { count: m.corrections }),
-      ].filter(Boolean) as string[],
-    );
-
   const header = (
     <div className="st-header">
       <div>
@@ -131,13 +121,19 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
   const started = !!billing.starts_on && billing.starts_on <= billing.this_month;
   const months: BillingMonth[] = current || !started
     ? billing.months
-    : [{ month: billing.this_month, total: 0, lines: 0, cash: 0, account: 0, credits: 0, corrections: 0, closed: false }, ...billing.months];
+    : [{ month: billing.this_month, total: 0, lines: 0, cash: 0, account: 0, credits: 0, corrections: 0, closed: false, paid: false }, ...billing.months];
   const lines = month && month.key === shown && row ? month.data : null;
   const card = billing.card;
   const expired = !!card?.exp_year && !!card.exp_month
     && `${card.exp_year}-${String(card.exp_month).padStart(2, "0")}` < billing.this_month.slice(0, 7);
+  // The 1st of next month, when a finished month is charged. Noon, so no time zone moves it.
+  const [y, mo] = billing.this_month.split("-").map(Number);
+  const chargedOn = fmtDate(new Date(Date.UTC(y, mo, 1, 12)).toISOString(), { month: "short", day: "numeric" });
   const how = (m: BillingMonth) =>
-    m.closed ? t("billing.howInvoiced") : m.month === billing.this_month ? t("billing.howLater") : t("billing.howSoon");
+    m.paid ? t("billing.howPaid")
+    : billing.charge?.state === "failed" ? t("billing.howNotPaid")
+    : card && billing.charging ? (m.month === billing.this_month ? t("billing.howCardOn", { date: chargedOn }) : t("billing.howCardSoon"))
+    : m.closed ? t("billing.howInvoiced") : m.month === billing.this_month ? t("billing.howLater") : t("billing.howSoon");
 
   return (
     <div style={{ maxWidth: 880 }}>
@@ -160,19 +156,12 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
       {header}
 
       <div className="vb-row">
-        <div className="vb-card">
-          <div className="vb-label">{t("billing.soFar", { month: monthName(billing.this_month) })}</div>
-          <div className="vb-big">{centsMoney(current?.total ?? 0)}</div>
-          <div className="vb-hint">
-            {!started
-              ? billing.starts_on
-                ? t("billing.startsOn", { date: monthName(billing.starts_on) })
-                : t("billing.notStarted")
-              : current
-                ? `${counts(current)}. ${t("billing.invoiceLater")}`
-                : t("billing.noRides")}
-          </div>
-        </div>
+        <BillingOweCard
+          billing={billing}
+          chargedOn={chargedOn}
+          notStarted={started ? null
+            : billing.starts_on ? t("billing.startsOn", { date: monthName(billing.starts_on) }) : t("billing.notStarted")}
+        />
         <div className="vb-card">
           <div className="vb-label">{t("billing.cardLabel")}</div>
           {card ? (
@@ -324,6 +313,40 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
             </table>
           </div>
         </>
+      )}
+
+      {billing.payments.length > 0 && (
+        <div className="vb-box">
+          <div className="vb-head">{t("billing.paymentsTitle")}</div>
+          <table className="vb-t vb-last">
+            <thead>
+              <tr>
+                <th scope="col">{t("billing.colDate")}</th>
+                <th scope="col">{t("billing.colPaidWith")}</th>
+                <th scope="col" className="n">{t("billing.colAmount")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {billing.payments.map((p) => (
+                <tr key={p.id}>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmtDate(p.at, { dateStyle: "medium" })}</td>
+                  <th scope="row">
+                    {p.kind === "payment_received" ? t("billing.paidByHand") : (
+                      <>
+                        {paymentLabel(
+                          { payment_method: "card", card_brand: p.brand, card_last4: p.last4 },
+                          { card: t("billing.cardWord"), cash: "", account: () => "" },
+                        )}
+                        {p.kind === "charge_returned" && <div className="vb-sub">{t("billing.returned")}</div>}
+                      </>
+                    )}
+                  </th>
+                  <td className="n">{centsMoney(p.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {adding && <BillingCardModal billing={billing} onClose={() => setAdding(false)} />}
