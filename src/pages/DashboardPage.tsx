@@ -52,7 +52,7 @@ import DriverPicker from "../components/DriverPicker";
 import DeliveryDetails from "../components/DeliveryDetails";
 import BillingCardModal from "../components/BillingCardModal";
 import { billingBtn } from "../lib/billingStyles";
-import { useVellonBilling } from "../lib/vellonBilling";
+import { failingText, useFeeNotice, useVellonBilling } from "../lib/vellonBilling";
 import Icon from "../components/Icon";
 import { driverOptionLabel } from "../lib/driverPickerText";
 import { rankDrivers, type RankedDriver } from "../lib/driverRanking";
@@ -1631,6 +1631,11 @@ export default function DashboardPage({
   const { data: billing } = useVellonBilling(isAdmin);
   const [addingBillingCard, setAddingBillingCard] = useState(false);
   const billingReminder = !!billing && !billing.card && !!billing.starts_on && !billing.demo;
+  // A declined payment to Vellon. The dispatcher is told too, without the amount: they are the
+  // one looking at this screen (Victor, 2026-12-27).
+  const feeNotice = useFeeNotice(!isAdmin);
+  const failNotice = billing?.failing && !billing.demo ? failingText(t, billing, billing.failing)
+    : feeNotice ? { title: t("billing.failDispatchTitle"), body: t("billing.failDispatchBody"), final: feeNotice.final } : null;
 
   // Each falls back to the raw column value, as the maps they replaced did: an
   // unknown code means a schema change this build predates, and showing `foo`
@@ -6347,6 +6352,21 @@ export default function DashboardPage({
                         <button type="button" style={{ ...billingBtn, minHeight: 34, padding: "0 14px" }} onClick={() => setAddingBillingCard(true)}>
                           {t("billing.addCard")}
                         </button>
+                      </div>
+                    )}
+                    {failNotice && (
+                      <div role="status" style={{ background: "var(--c-surface-alt)", border: `1px solid var(${failNotice.final ? "--c-red" : "--c-border-strong"})`, borderRadius: 10, padding: 14, marginBottom: 10 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: `var(${failNotice.final ? "--c-red" : "--c-amber"})`, flexShrink: 0 }} />
+                          {failNotice.title}
+                        </div>
+                        <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--c-text-2)", marginTop: 4 }}>{failNotice.body}</div>
+                        {isAdmin && (
+                          <button type="button" style={{ ...billingBtn, minHeight: 34, padding: "0 14px", marginTop: 10 }}
+                            onClick={() => { navigate("/settings/vellon-billing", "push"); navigateTo("settings"); }}>
+                            {t("billing.failButton")}
+                          </button>
+                        )}
                       </div>
                     )}
                     {refLookup && (

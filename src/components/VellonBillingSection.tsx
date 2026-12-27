@@ -126,12 +126,14 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
   const card = billing.card;
   const expired = !!card?.exp_year && !!card.exp_month
     && `${card.exp_year}-${String(card.exp_month).padStart(2, "0")}` < billing.this_month.slice(0, 7);
+  // Only another card helps, so replacing it is the one thing to do.
+  const dead = billing.card_mode === "finished" || billing.card_mode === "worn";
   // The 1st of next month, when a finished month is charged. Noon, so no time zone moves it.
   const [y, mo] = billing.this_month.split("-").map(Number);
   const chargedOn = fmtDate(new Date(Date.UTC(y, mo, 1, 12)).toISOString(), { month: "short", day: "numeric" });
   const how = (m: BillingMonth) =>
     m.paid ? t("billing.howPaid")
-    : billing.charge?.state === "failed" ? t("billing.howNotPaid")
+    : billing.charge?.state === "failed" || billing.failing ? t("billing.howNotPaid")
     : card && billing.charging ? (m.month === billing.this_month ? t("billing.howCardOn", { date: chargedOn }) : t("billing.howCardSoon"))
     : m.closed ? t("billing.howInvoiced") : m.month === billing.this_month ? t("billing.howLater") : t("billing.howSoon");
 
@@ -166,14 +168,16 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
           <div className="vb-label">{t("billing.cardLabel")}</div>
           {card ? (
             <>
-              <div style={{ fontSize: 16, fontWeight: 600 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 600 }}>
+                {dead && <span aria-hidden="true" style={{ flex: "none", width: 8, height: 8, borderRadius: "50%", background: "var(--c-red)" }} />}
                 {paymentLabel(
                   { payment_method: "card", card_brand: card.brand, card_last4: card.last4 },
                   { card: t("billing.cardWord"), cash: "", account: () => "" },
                 )}
               </div>
               <div className="vb-hint">
-                {card.exp_month && card.exp_year && (
+                {dead && !expired && <span>{t("billing.cardDead")} </span>}
+                {card.exp_month && card.exp_year && (!dead || expired) && (
                   <span style={expired ? { color: "var(--c-red)" } : undefined}>
                     {t(expired ? "billing.expired" : "billing.expires", {
                       date: `${String(card.exp_month).padStart(2, "0")}/${String(card.exp_year).slice(-2)}`,
@@ -189,7 +193,7 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
                   </>
                 )}
               </div>
-              <button type="button" style={{ ...billingBtn2, alignSelf: "flex-start", marginTop: 8 }} onClick={() => setAdding(true)}>
+              <button type="button" style={{ ...(dead ? billingBtn : billingBtn2), alignSelf: "flex-start", marginTop: 8 }} onClick={() => setAdding(true)}>
                 {t("billing.replaceCard")}
               </button>
             </>

@@ -4,9 +4,14 @@
 // Design: mgcj-app/.claude/notes/company-fee-collection-design.md
 
 import { useCallback, useEffect, useState } from "react";
+import type { TFunction } from "i18next";
+import { loadStripe } from "@stripe/stripe-js";
 import { supabase } from "./supabase";
 import { currencySymbol } from "./companyMoney";
 import { subscribePath } from "./viewPath";
+import { invokeFunction } from "./invokeFunction";
+import { paymentLabel } from "./cardLabel";
+import { fmtDate } from "../i18n/format";
 
 export interface BillingMonth {
   month: string; // YYYY-MM-01
@@ -32,6 +37,22 @@ export interface BillingPayment {
   last4: string | null;
 }
 
+/** What can still be done with the card. new: not tried yet. finished, worn: only another
+ *  card helps. confirm: the bank asks the admin each time, so only Pay now works. */
+export type CardMode = "new" | "retry" | "finished" | "confirm" | "worn";
+
+/** An automatic charge was declined and what was due is still not paid. */
+export interface BillingFailing {
+  since: string;
+  /** The last of days 0, 3, 5 and 7 that is done. From 5 on it is the final warning. */
+  step: number;
+  card: CardMode;
+  declines: number;
+  declined_at: string | null;
+  /** YYYY-MM-DD in the company's zone. null = no more automatic tries. */
+  next_try: string | null;
+}
+
 export interface VellonBilling {
   /** First day the tab counts. null = switched off. */
   starts_on: string | null;
@@ -45,6 +66,8 @@ export interface VellonBilling {
   owed: number;
   /** An unfinished charge: being checked (open), or declined (failed). */
   charge: { state: "open" | "failed"; amount: number; tried_at: string | null } | null;
+  failing: BillingFailing | null;
+  card_mode: CardMode | null;
   payments: BillingPayment[];
   card: { brand: string | null; last4: string | null; exp_month: number | null; exp_year: number | null } | null;
   terms: { at: string; name: string | null; version: string; limit: number; payback: number } | null;
@@ -92,6 +115,56 @@ export function centsRound(n: number): string {
   return n % 100 === 0 ? `${currencySymbol()}${n / 100}` : centsMoney(n);
 }
 
+export type PayAnswer = {
+  state: "paid" | "declined" | "action" | "checking" | "cancelled" | "refused";
+  amount?: number;
+  reason?: string;
+  intent?: string;
+  client_secret?: string;
+  publishable_key?: string;
+};
+
+/** Charges the card on file, with the bank's own check when it wants one. mgcj-app's
+ *  company-billing never charges more than `amount`, the figure the admin saw. */
+export async function payVellon(amount: number): Promise<PayAnswer | null> {
+  let { data } = await invokeFunction<PayAnswer>("company-billing", { action: "pay_now", amount });
+  if (data?.state === "action" && data.client_secret && data.publishable_key) {
+    const { intent, client_secret } = data;
+    const stripe = await loadStripe(data.publishable_key).catch(() => null);
+    // Whatever happened in the bank's window, Stripe's own answer is what counts.
+    await stripe?.handleNextAction({ clientSecret: client_secret }).catch(() => null);
+    ({ data } = await invokeFunction<PayAnswer>("company-billing", { action: "pay_now_finish", intent }));
+  }
+  return data?.state ? data : null;
+}
+
+/** "Feb 4", for a plain date that is already the company's own day. */
+const dayOf = (iso: string) => fmtDate(`${iso}T12:00:00Z`, { month: "short", day: "numeric", timeZone: "UTC" });
+
+/** The failure in words: `body` for the ride board, `hint` for the billing page. */
+export function failingText(t: TFunction, b: VellonBilling, f: BillingFailing): { title: string; body: string; hint: string; final: boolean } {
+  const amount = centsMoney(b.owed);
+  const date = f.next_try ? dayOf(f.next_try) : "";
+  const card = paymentLabel(
+    { payment_method: "card", card_brand: b.card?.brand ?? null, card_last4: b.card?.last4 ?? null },
+    { card: t("billing.cardWord"), cash: "", account: () => "" },
+  );
+  const final = f.step >= 5;
+  const [body, hint] =
+    f.card === "finished" ? [t("billing.failFinished", { amount }), t("billing.oweFinished")]
+    : f.card === "worn" ? [t("billing.failWorn", { amount }), t("billing.oweWorn")]
+    : f.card === "confirm" ? [t("billing.failConfirm", { amount }), t("billing.oweConfirm")]
+    : f.card === "new" ? [t("billing.failNew", { amount }), t("billing.oweNew")]
+    : !date ? [t("billing.failStopped", { amount }), t("billing.oweStopped")]
+    : final ? [t("billing.failFinal", { amount, n: f.declines, date }), t("billing.oweFinal", { date })]
+    : [t("billing.failRetry", { amount, card, date }), t("billing.oweRetry", { date })];
+  return { title: final ? t("billing.failTitleFinal") : t("billing.failTitle"), body, hint, final };
+}
+
+/** A dispatch screen stays open and in front all day, so waiting for the tab to come back
+ *  to the front would never show a decline. */
+const REFRESH_MS = 10 * 60_000;
+
 const SAVED = "vellon-billing-saved";
 /** Tells every open panel (the board reminder, Settings) to read again: a card was
  *  saved, or a payment made. */
@@ -99,8 +172,8 @@ export function billingCardSaved() {
   window.dispatchEvent(new Event(SAVED));
 }
 
-/** Read on mount, when the tab comes back to the front, and after a card is
- *  saved. `watchPath` also re-reads on navigation: Settings stays mounted
+/** Read on mount, every ten minutes, when the tab comes back to the front, and after a
+ *  card is saved. `watchPath` also re-reads on navigation: Settings stays mounted
  *  while hidden, so returning to it would otherwise show old figures. */
 export function useVellonBilling(enabled: boolean, watchPath = false) {
   const [data, setData] = useState<VellonBilling | null>(null);
@@ -125,12 +198,37 @@ export function useVellonBilling(enabled: boolean, watchPath = false) {
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener(SAVED, onSaved);
     const stop = watchPath ? subscribePath(onSaved) : undefined;
+    const timer = enabled ? setInterval(onSaved, REFRESH_MS) : undefined;
     return () => {
+      clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(SAVED, onSaved);
       stop?.();
     };
-  }, [reload, watchPath]);
+  }, [reload, watchPath, enabled]);
 
   return { data, failed, reload };
+}
+
+/** For a dispatcher: that a payment failed, never how much. null = nothing to show. */
+export function useFeeNotice(enabled: boolean): { final: boolean } | null {
+  const [notice, setNotice] = useState<{ final: boolean } | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    const read = async () => {
+      const { data, error } = await supabase.rpc("my_company_fee_notice");
+      if (!error) setNotice((data as { final: boolean } | null) ?? null);
+    };
+    void read();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void read();
+    };
+    const timer = setInterval(read, REFRESH_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [enabled]);
+  return enabled ? notice : null;
 }
