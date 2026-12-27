@@ -15,6 +15,7 @@ import { paymentLabel } from "../lib/cardLabel";
 import {
   cents, centsMoney, useVellonBilling, type BillingLine, type BillingMonth, type BillingMonthLines,
 } from "../lib/vellonBilling";
+import { pauseWarning, useCompanyCash } from "../lib/cashPause";
 import { billingBtn, billingBtn2, billingLink } from "../lib/billingStyles";
 import BillingOweCard from "./BillingOweCard";
 import BillingCardModal, { BillingTermsDialog } from "./BillingCardModal";
@@ -26,6 +27,7 @@ const monthName = (iso: string) => fmtMonthYear(Number(iso.slice(0, 4)), Number(
 export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: string) => void }) {
   const { t } = useTranslation();
   const { data: billing, failed, reload } = useVellonBilling(true, true);
+  const { cash } = useCompanyCash();
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [month, setMonth] = useState<{ key: string; data: BillingMonthLines } | null>(null);
@@ -160,6 +162,7 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
       <div className="vb-row">
         <BillingOweCard
           billing={billing}
+          cash={cash}
           chargedOn={chargedOn}
           notStarted={started ? null
             : billing.starts_on ? t("billing.startsOn", { date: monthName(billing.starts_on) }) : t("billing.notStarted")}
@@ -200,10 +203,10 @@ export default function VellonBillingSection({ onOpenRide }: { onOpenRide: (id: 
           ) : (
             <>
               <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 600 }}>
-                <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--c-amber)" }} />
+                <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: `var(${cash?.paused ? "--c-red" : "--c-amber"})` }} />
                 {t("billing.noCard")}
               </div>
-              <div className="vb-hint">{t("billing.needCard")}</div>
+              <div className="vb-hint">{cash?.paused ? t("billing.cashNoCardBody") : pauseWarning(t, cash) || t("billing.needCard")}</div>
               <button type="button" style={{ ...billingBtn, alignSelf: "flex-start", marginTop: 8 }} onClick={() => setAdding(true)}>
                 {t("billing.addCard")}
               </button>

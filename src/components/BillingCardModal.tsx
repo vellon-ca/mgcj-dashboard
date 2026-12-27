@@ -17,7 +17,7 @@ import type { Palette } from "../theme/tokens";
 
 // Same value as TERMS_VERSION in mgcj-app's company-billing function. Change both
 // whenever the wording under billing.terms changes, in either language.
-const TERMS_VERSION = "2027-01.2";
+const TERMS_VERSION = "2027-01.3";
 
 function appearance(c: Palette) {
   return {

@@ -52,6 +52,7 @@ import DriverPicker from "../components/DriverPicker";
 import DeliveryDetails from "../components/DeliveryDetails";
 import BillingCardModal from "../components/BillingCardModal";
 import { billingBtn } from "../lib/billingStyles";
+import { CASH_PAUSED_CODE, cashNotice, pauseWarning, useCompanyCash, type BoardNotice } from "../lib/cashPause";
 import { failingText, useFeeNotice, useVellonBilling } from "../lib/vellonBilling";
 import Icon from "../components/Icon";
 import { driverOptionLabel } from "../lib/driverPickerText";
@@ -1634,8 +1635,15 @@ export default function DashboardPage({
   // A declined payment to Vellon. The dispatcher is told too, without the amount: they are the
   // one looking at this screen (Victor, 2026-12-27).
   const feeNotice = useFeeNotice(!isAdmin);
-  const failNotice = billing?.failing && !billing.demo ? failingText(t, billing, billing.failing)
-    : feeNotice ? { title: t("billing.failDispatchTitle"), body: t("billing.failDispatchBody"), final: feeNotice.final } : null;
+  // Cash paused, or about to be, replaces that notice; for the admin the date is added to it.
+  const { cash, reload: reloadCash } = useCompanyCash();
+  const cashPaused = !!cash?.paused;
+  const unpaidWarning = cash?.why === "unpaid" ? pauseWarning(t, cash) : "";
+  const fail = billing?.failing && !billing.demo ? failingText(t, billing, billing.failing) : null;
+  const boardNotice: BoardNotice | null =
+    cashNotice(t, cash, billing, isAdmin, !!feeNotice?.final)
+    ?? (fail ? { title: fail.title, body: `${fail.body} ${unpaidWarning}`.trim(), red: fail.final, action: "billing" }
+      : feeNotice ? { title: t("billing.failDispatchTitle"), body: t("billing.failDispatchBody"), red: feeNotice.final, action: null } : null);
 
   // Each falls back to the raw column value, as the maps they replaced did: an
   // unknown code means a schema change this build predates, and showing `foo`
@@ -2039,6 +2047,8 @@ export default function DashboardPage({
   // itself (no discount, no custom price) and checks the account's limits.
   const [bookAccounts, setBookAccounts] = useState<{ account_id: string; account_name: string }[]>([]);
   const [bookBillTo, setBookBillTo] = useState<string>("cash");
+  // The number has been looked up, so "no business account" is known and not just unanswered.
+  const [bookLookedUp, setBookLookedUp] = useState(false);
   const [bookAccountQuote, setBookAccountQuote] = useState<{
     key: string;
     fare: number;
@@ -4072,6 +4082,7 @@ export default function DashboardPage({
   }
 
   const closeBooking = useCallback(() => {
+    setBookLookedUp(false);
     setBookingOpen(false);
     setBookError(null);
     setBookFareError(false);
@@ -4127,6 +4138,7 @@ export default function DashboardPage({
 
   // Everything the booking form holds, back to empty, after a booking.
   function resetBookingForm() {
+    setBookLookedUp(false);
     setBookingOpen(false);
     bookField.clear();
     setBookPassengerName("");
@@ -4444,7 +4456,7 @@ export default function DashboardPage({
         rideData.status = bookScheduled ? "scheduled" : "offered";
       }
       let inserted: { id: string } | null = null;
-      let error: { message: string } | null = null;
+      let error: { message: string; code?: string } | null = null;
       if (isDelivery) {
         // One call writes the ride and its details (book_delivery); the price
         // comes from the quote by size, never a discount, no class.
@@ -4480,8 +4492,11 @@ export default function DashboardPage({
         // Drivers who ride: the guard_own_ride trigger refuses a ride given to
         // a driver account of its own passenger's person.
         const courierKey = isDelivery ? courierErrorKey(error.message) : null;
+        // Paused since this form was opened: read again, so the form locks and says why.
+        if (error.code === CASH_PAUSED_CODE) reloadCash();
         setBookError(
-          /\bown_ride\b/.test(error.message) ? t("dispatch.ownRide")
+          error.code === CASH_PAUSED_CODE ? `${t("billing.cashPausedTitle")}. ${t("booking.cashPausedThis")}`
+          : /\bown_ride\b/.test(error.message) ? t("dispatch.ownRide")
           : courierKey ? t(courierKey)
           : error.message,
         );
@@ -5629,6 +5644,7 @@ export default function DashboardPage({
         .db-billto { display: flex; border: 1px solid var(--c-border); border-radius: 8px; overflow: hidden; }
         .db-billto button { flex: 1; padding: 8px 6px; background: none; border: none; font-size: 13px; color: var(--c-text-2); cursor: pointer; font-family: system-ui, -apple-system, sans-serif; }
         .db-billto button + button { border-left: 1px solid var(--c-border); }
+        .db-billto button:disabled { cursor: not-allowed; }
         .db-billto button.on { background: var(--c-surface-sel); box-shadow: inset 0 0 0 1.5px var(--c-brand); color: var(--c-brand); font-weight: 600; }
         .db-modal-select { background: var(--c-input); border: 1px solid var(--c-border); border-radius: 8px; padding: 10px 12px; font-size: 14px; color: var(--c-text); outline: none; width: 100%; cursor: pointer; font-family: system-ui, -apple-system, sans-serif; }
         .db-modal-select:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -6130,7 +6146,7 @@ export default function DashboardPage({
                 </button>
                 <button
                   className="db-new-ride-btn"
-                  onClick={() => setBookingOpen(true)}
+                  onClick={() => { reloadCash(); setBookingOpen(true); }}
                 >
                   {t("dispatch.newRide")}
                 </button>
@@ -6342,29 +6358,32 @@ export default function DashboardPage({
                     </div>
                   </div>
                   <div className="db-panel-scroll">
-                    {billingReminder && (
+                    {billingReminder && boardNotice?.action !== "card" && (
                       <div style={{ background: "var(--c-surface-alt)", border: "1px solid var(--c-border-strong)", borderRadius: 10, padding: 14, marginBottom: 10 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
                           <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--c-amber)", flexShrink: 0 }} />
                           {t("billing.addTitle")}
                         </div>
-                        <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--c-text-2)", margin: "4px 0 10px" }}>{t("billing.needCard")}</div>
+                        <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--c-text-2)", margin: "4px 0 10px" }}>{(cash?.why === "no_card" && pauseWarning(t, cash)) || t("billing.needCard")}</div>
                         <button type="button" style={{ ...billingBtn, minHeight: 34, padding: "0 14px" }} onClick={() => setAddingBillingCard(true)}>
                           {t("billing.addCard")}
                         </button>
                       </div>
                     )}
-                    {failNotice && (
-                      <div role="status" style={{ background: "var(--c-surface-alt)", border: `1px solid var(${failNotice.final ? "--c-red" : "--c-border-strong"})`, borderRadius: 10, padding: 14, marginBottom: 10 }}>
+                    {boardNotice && (
+                      <div role="status" style={{ background: "var(--c-surface-alt)", border: `1px solid var(${boardNotice.red ? "--c-red" : "--c-border-strong"})`, borderRadius: 10, padding: 14, marginBottom: 10 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
-                          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: `var(${failNotice.final ? "--c-red" : "--c-amber"})`, flexShrink: 0 }} />
-                          {failNotice.title}
+                          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: `var(${boardNotice.red ? "--c-red" : "--c-amber"})`, flexShrink: 0 }} />
+                          {boardNotice.title}
                         </div>
-                        <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--c-text-2)", marginTop: 4 }}>{failNotice.body}</div>
-                        {isAdmin && (
+                        <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--c-text-2)", marginTop: 4 }}>{boardNotice.body}</div>
+                        {isAdmin && boardNotice.action && (
                           <button type="button" style={{ ...billingBtn, minHeight: 34, padding: "0 14px", marginTop: 10 }}
-                            onClick={() => { navigate("/settings/vellon-billing", "push"); navigateTo("settings"); }}>
-                            {t("billing.failButton")}
+                            onClick={() => {
+                              if (boardNotice.action === "card" && billing) return setAddingBillingCard(true);
+                              navigate("/settings/vellon-billing", "push"); navigateTo("settings");
+                            }}>
+                            {t(boardNotice.action === "card" ? "billing.addCard" : "billing.failButton")}
                           </button>
                         )}
                       </div>
@@ -7231,6 +7250,16 @@ export default function DashboardPage({
               onSubmit={createManualBooking}
               style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
+              {cashPaused && !bookAccount && (
+                <div role="status" style={{ padding: "12px 14px", border: "1px solid var(--c-red)", borderRadius: 9, background: "var(--c-surface-alt)", fontSize: 13, lineHeight: 1.5 }}>
+                  <strong>{t("billing.cashPausedTitle")}.</strong>{" "}
+                  {bookAccounts.length > 0 ? t("booking.cashPausedPick")
+                    : `${t(bookLookedUp ? "booking.cashPausedThis" : "booking.cashPausedOnly")} ${t(
+                        cash?.why === "no_card"
+                          ? (isAdmin ? "booking.cashPausedAddCard" : "booking.cashPausedAskCard")
+                          : (isAdmin ? "booking.cashPausedPay" : "booking.cashPausedAskPay"))}`}
+                </div>
+              )}
               {/* Deliveries are card only (courier slice 8, Victor 2026-12-07)
                   and dispatch books cash, so dispatch doesn't book deliveries
                   until business-account billing (slice 11). The delivery path
@@ -7280,8 +7309,11 @@ export default function DashboardPage({
                       if (list[0]) {
                         setBookPassengerAccount(list[0].account_name);
                         setBookAccounts(list);
+                        // Never pre-selected, except when it is the only way to book.
+                        if (cashPaused && list.length === 1) setBookBillTo(list[0].account_id);
                       }
                     }
+                    setBookLookedUp(true);
                     if (data?.name) {
                       setBookPassengerName(data.name);
                       setBookPassengerRegistered(true);
@@ -7293,6 +7325,7 @@ export default function DashboardPage({
                   // otherwise the green "registered" badge and the prefilled
                   // name stay on screen for a DIFFERENT passenger's number.
                   onEdit={() => {
+                    setBookLookedUp(false);
                     setBookPassengerRegistered(false);
                     setBookPassengerId(null);
                     setBookPassengerAccount(null);
@@ -7511,11 +7544,12 @@ export default function DashboardPage({
                     <button
                       type="button"
                       role="radio"
-                      aria-checked={bookBillTo === "cash"}
-                      className={bookBillTo === "cash" ? "on" : ""}
+                      aria-checked={bookBillTo === "cash" && !cashPaused}
+                      className={bookBillTo === "cash" && !cashPaused ? "on" : ""}
+                      disabled={cashPaused}
                       onClick={() => setBookBillTo("cash")}
                     >
-                      {t("rideDetail.cash")}
+                      {cashPaused ? t("booking.cashPausedOption") : t("rideDetail.cash")}
                     </button>
                   </div>
                 </div>
@@ -7783,7 +7817,7 @@ export default function DashboardPage({
                 <button
                   className="db-modal-submit-btn"
                   type="submit"
-                  disabled={bookLoading}
+                  disabled={bookLoading || (cashPaused && !bookAccount)}
                 >
                   {bookLoading
                     ? t("drivers.creating")
