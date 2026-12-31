@@ -331,6 +331,25 @@
     "errBody": "Rédigez un message.",
     "errEnd": "Choisissez quand il se termine."
   },
+  "terms": {
+    "title": "Consultez nos conditions",
+    "body": "Elles couvrent votre propre utilisation de ce tableau de bord. Votre entreprise a sa propre entente avec Vellon.",
+    "changingTitle": "Nos conditions changent",
+    "changingBody": "Les nouvelles conditions s'appliquent à partir du {{date}}. Vous pouvez les accepter maintenant ou plus tard.",
+    "changedTitle": "Nos conditions ont changé",
+    "changedBody": "Les nouvelles conditions s'appliquent depuis le {{date}}. Veuillez les accepter pour continuer à utiliser le tableau de bord.",
+    "whatChanges": "Ce qui change",
+    "termsLink": "Conditions d'utilisation",
+    "privacyLink": "Politique de confidentialité",
+    "rulesTitle": "Lorsque vous utilisez le tableau de bord",
+    "ruleData": "N'utilisez les renseignements des passagers et des chauffeurs que pour faire votre travail.",
+    "ruleSignIn": "Ne partagez pas votre accès.",
+    "ruleTexts": "Dites aux personnes qui appellent qu'elles pourraient recevoir un texto au sujet de leur course.",
+    "fine": "En cliquant sur J'accepte, vous acceptez les Conditions d'utilisation, y compris la façon dont les litiges sont réglés, et confirmez avoir lu la Politique de confidentialité.",
+    "fineLater": "En cliquant sur J'accepte, vous acceptez les nouvelles conditions à partir du {{date}}, y compris la façon dont les litiges sont réglés.",
+    "agree": "J'accepte",
+    "notNow": "Plus tard"
+  },
   "app": {
     "accessDenied": "Accès refusé. Personnel autorisé seulement.",
     "deactivated": "Votre compte a été désactivé.",
@@ -365,6 +384,7 @@
     "deliveryWaitingLong": "Livraison en attente d'un chauffeur depuis 35+ min; annulée à 45"
   },
   "booking": {
+    "textHint": "Avisez la personne qu'elle pourrait recevoir un texto avant le départ.",
     "price": "Prix",
     "fare": "Tarif",
     "usualFare": "Tarif habituel",

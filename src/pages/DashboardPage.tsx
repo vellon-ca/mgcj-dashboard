@@ -7781,6 +7781,11 @@ export default function DashboardPage({
                   value={bookScheduled}
                   onChange={(e) => setBookScheduled(e.target.value)}
                 />
+                {/* Only a booked-ahead ride texts the passenger (the reminder
+                    before pickup), and the terms ask dispatch to say so. */}
+                {!isDelivery && bookScheduled && (
+                  <div className="db-modal-hint">{t("booking.textHint")}</div>
+                )}
               </div>
               {bookError && (
                 <div

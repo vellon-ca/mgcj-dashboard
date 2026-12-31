@@ -331,6 +331,25 @@
     "errBody": "Write a message.",
     "errEnd": "Pick when it ends."
   },
+  "terms": {
+    "title": "Review our terms",
+    "body": "They cover your own use of this dashboard. Your company has its own agreement with Vellon.",
+    "changingTitle": "Our terms are changing",
+    "changingBody": "The new terms start on {{date}}. You can agree now or later.",
+    "changedTitle": "Our terms have changed",
+    "changedBody": "The new terms started on {{date}}. Please agree to keep using the dashboard.",
+    "whatChanges": "What is changing",
+    "termsLink": "Terms of Service",
+    "privacyLink": "Privacy Policy",
+    "rulesTitle": "When you use the dashboard",
+    "ruleData": "Use passenger and driver information only to do your job.",
+    "ruleSignIn": "Don't share your sign-in.",
+    "ruleTexts": "Tell callers they may get a text about their ride.",
+    "fine": "By clicking I agree, you accept the Terms of Service, including how disputes are resolved, and confirm you have read the Privacy Policy.",
+    "fineLater": "By clicking I agree, you accept the new terms from {{date}}, including how disputes are resolved.",
+    "agree": "I agree",
+    "notNow": "Not now"
+  },
   "app": {
     "accessDenied": "Access denied. Staff only.",
     "deactivated": "Your account has been deactivated.",
@@ -365,6 +384,7 @@
     "deliveryWaitingLong": "Delivery waiting 35+ min for a driver; it cancels at 45"
   },
   "booking": {
+    "textHint": "Let the caller know they may get a text before pickup.",
     "price": "Price",
     "fare": "Fare",
     "usualFare": "Usual fare",

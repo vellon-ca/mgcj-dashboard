@@ -4,6 +4,7 @@ import { useAuth } from './hooks/useAuth'
 import { goToLogin, consumeReturnPath } from './lib/viewPath'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
+import TermsGate from './components/TermsGate'
 
 export default function App() {
   const { session, profile, companyName, loading, signOut } = useAuth()
@@ -107,10 +108,12 @@ export default function App() {
   consumeReturnPath()
 
   return (
-    <DashboardPage
-      profile={profile}
-      companyName={companyName}
-      onSignOut={() => signOut()}
-    />
+    <TermsGate accountId={profile.id} onSignOut={() => signOut()}>
+      <DashboardPage
+        profile={profile}
+        companyName={companyName}
+        onSignOut={() => signOut()}
+      />
+    </TermsGate>
   )
 }

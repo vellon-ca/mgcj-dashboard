@@ -18,7 +18,8 @@ export type IconName =
   | "calendar"
   | "signal"
   | "hourglass"
-  | "copy";
+  | "copy"
+  | "external";
 
 const PATHS: Record<IconName, ReactNode> = {
   clock: (
@@ -47,6 +48,7 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   close: <path d="M6 6l12 12M18 6 6 18" />,
+  external: <path d="M7 17 17 7M8 7h9v9" />,
   calendar: (
     <>
       <rect x="3" y="5" width="18" height="16" rx="2" />
